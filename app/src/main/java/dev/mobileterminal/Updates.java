@@ -142,8 +142,10 @@ final class Updates {
                 if(!Thread.currentThread().isInterrupted()&&p.getBoolean("daily",false))offer(c,best,release.optString("tag_name"),size);
                 return false;
             }
+            status(c,ui.t("Скачиваю обновление MOTE…","Downloading MOTE update…"));
             part=File.createTempFile("mote-",".apk",c.getNoBackupFilesDir());
             try(OutputStream out=new FileOutputStream(part)){get(name+"/releases/assets/"+id,token,out,(int)size,true);}
+            status(c,ui.t("Проверяю файл и подпись…","Verifying file and signature…"));
             if(part.length()!=size)throw new IOException("Size");verify(c,part,best,digest);
             if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
             Files.move(part.toPath(),apk(c).toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
@@ -164,9 +166,12 @@ final class Updates {
             return false;
         }finally{if(part!=null)part.delete();p.edit().putLong("checked",System.currentTimeMillis()).apply();}
     }
-    static void install(Context c)throws Exception{
+    static void verifyDownloaded(Context c)throws Exception{
         SharedPreferences p=prefs(c);File file=apk(c);verify(c,file,p.getLong("code",0),p.getString("digest",""));
-        submit(c,file,c.getPackageName());
+    }
+    static void install(Context c)throws Exception{
+        verifyDownloaded(c);
+        submit(c,apk(c),c.getPackageName());
     }
     static void submit(Context c,File file,String target)throws Exception{
         PackageInstaller installer=c.getPackageManager().getPackageInstaller();
@@ -196,7 +201,7 @@ final class Updates {
         Prefs ui=Prefs.get(c);SharedPreferences p=prefs(c);
         String label=tag.matches("v?[0-9]{1,6}(\\.[0-9]{1,6}){1,3}")?tag:"#"+code;
         String title=ui.t("Доступно обновление MOTE ","MOTE update available: ")+label;
-        String text=ui.t("Скачать обновление? ","Download update? ")+android.text.format.Formatter.formatShortFileSize(c,size);
+        String text=android.text.format.Formatter.formatShortFileSize(c,size)+ui.t(" · MOTE скачает обновление и предложит установку."," · Download and confirm installation.");
         status(c,title+"\n"+text);
         if(!alertsEnabled(c)||p.getLong("offered",0)==code)return;
         int flags=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
@@ -206,7 +211,7 @@ final class Updates {
         PendingIntent download=PendingIntent.getActivity(c,703,request,flags);
         Notification alert=new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_system_update_alt)
             .setContentTitle(title).setContentText(text).setContentIntent(open).setAutoCancel(true)
-            .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c,R.drawable.ic_system_update_alt),ui.t("Скачать","Download"),download).build()).build();
+            .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c,R.drawable.ic_system_update_alt),ui.t("Обновить","Update"),download).build()).build();
         c.getSystemService(NotificationManager.class).notify(702,alert);
         p.edit().putLong("offered",code).apply();
     }

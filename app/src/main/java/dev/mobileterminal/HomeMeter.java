@@ -29,17 +29,20 @@ final class HomeMeter extends LinearLayout {
     @Override protected void onMeasure(int widthSpec,int heightSpec){
         Context c=getContext();int w=MeasureSpec.getSize(widthSpec),h=MeasureSpec.getSize(heightSpec);
         if(MeasureSpec.getMode(heightSpec)==MeasureSpec.EXACTLY){
-            int next=h<Ui.dp(c,50)?0:h>=Ui.dp(c,115)?3:w>=Ui.dp(c,220)&&h>=Ui.dp(c,64)?2:1;
-            if(w<Ui.dp(c,150))next+=4;
+            boolean tile=w<Ui.dp(c,116);
+            int next=tile?(h>=Ui.dp(c,92)?4:h>=Ui.dp(c,50)?5:6):(h<Ui.dp(c,50)?1:0)+(w<Ui.dp(c,150)?2:0);
             if(next!=mode){
-                mode=next;boolean narrow=mode>=4,compact=mode%4==0,tall=mode%4==3,wide=mode%4==2;
-                int pad=Ui.dp(c,narrow||compact?6:12),diameter=Ui.dp(c,compact?22:tall?46:wide?52:narrow?28:36);
-                setPadding(pad,0,pad,0);text.setPadding(Ui.dp(c,narrow||compact?5:9),0,0,0);
+                mode=next;boolean narrow=mode>=2,compact=tile?mode!=4:mode%2==1;
+                setOrientation(tile?VERTICAL:HORIZONTAL);setGravity(Gravity.CENTER);
+                text.setLayoutParams(tile?new LayoutParams(-1,-2):new LayoutParams(0,-2,1));
+                value.setGravity(tile?Gravity.CENTER:Gravity.START|Gravity.CENTER_VERTICAL);title.setGravity(value.getGravity());
+                int pad=Ui.dp(c,tile?3:narrow||compact?6:12),diameter=Ui.dp(c,compact?24:narrow?28:38);
+                setPadding(pad,0,pad,0);text.setPadding(Ui.dp(c,tile?0:narrow||compact?5:9),0,0,0);
+                ring.setVisibility(mode==6?GONE:VISIBLE);
                 ring.getLayoutParams().width=ring.getLayoutParams().height=diameter;
-                title.setVisibility(compact?GONE:VISIBLE);title.getLayoutParams().height=Ui.dp(c,tall?26:19);
-                title.setAutoSizeTextTypeUniformWithConfiguration(8,tall?17:13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-                value.getLayoutParams().height=Ui.dp(c,compact?26:tall?48:wide?36:26);
-                value.setAutoSizeTextTypeUniformWithConfiguration(9,compact?16:tall?38:wide?28:20,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                title.setVisibility(compact?GONE:VISIBLE);
+                title.setAutoSizeTextTypeUniformWithConfiguration(8,13,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                value.setAutoSizeTextTypeUniformWithConfiguration(9,tile?15:compact?16:20,1,android.util.TypedValue.COMPLEX_UNIT_SP);
             }
         }
         super.onMeasure(widthSpec,heightSpec);
@@ -62,7 +65,8 @@ final class HomeMeter extends LinearLayout {
             float mid=getWidth()/2f,pad=paint.getStrokeWidth()/2+1;
             paint.setColor((color&0xffffff)|0x34000000);canvas.drawCircle(mid,mid,mid-pad,paint);
             paint.setColor(color);canvas.drawArc(pad,pad,getWidth()-pad,getHeight()-pad,-90,sweep,false,paint);
-            canvas.save();canvas.translate(mid-icon.getBounds().width()/2f,mid-icon.getBounds().height()/2f);icon.draw(canvas);canvas.restore();
+            float scale=Math.min(1,(getWidth()-2*paint.getStrokeWidth()-Ui.dp(getContext(),4))/icon.getBounds().width());
+            canvas.save();canvas.translate(mid,mid);canvas.scale(scale,scale);canvas.translate(-icon.getBounds().width()/2f,-icon.getBounds().height()/2f);icon.draw(canvas);canvas.restore();
         }
     }
 }

@@ -21,7 +21,7 @@ final class RuntimePreparation {
     }
     static void installOpenCode(File files,RootfsCatalog.Image image){begin(files,image,true);}
     static void maintenance(File files,RootfsCatalog.Image image,int which){
-        if(busy||TerminalSessions.INSTANCE.linuxActive())return;
+        if(UpdateStop.active()||busy||TerminalSessions.INSTANCE.linuxActive())return;
         busy=true;report("maintenance","");
         worker=new Thread(()->{
             try{
@@ -34,7 +34,7 @@ final class RuntimePreparation {
         },"runtime-maintenance");worker.start();
     }
     private static void begin(File files,RootfsCatalog.Image image,boolean opencode){
-        if(busy||TerminalSessions.INSTANCE.linuxActive())return;
+        if(UpdateStop.active()||busy||TerminalSessions.INSTANCE.linuxActive())return;
         busy=true;report(opencode?"OpenCode":"download","");
         worker=new Thread(()->{
             try{

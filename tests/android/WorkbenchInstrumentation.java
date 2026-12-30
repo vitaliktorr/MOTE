@@ -3,6 +3,7 @@ package dev.mobileterminal;
 import android.app.*;
 import android.content.*;
 import android.os.*;
+import android.view.View.MeasureSpec;
 import java.io.*;
 import java.net.URL;
 import java.util.*;
@@ -90,6 +91,19 @@ public class WorkbenchInstrumentation extends Instrumentation {
         String fingerprint=android.util.Base64.encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(java.nio.file.Files.readAllBytes(config.toPath())),2);
         if(stage.equals("before")){
             check(!saved.contains("name"),"Existing fixture");
+            if(Arrays.asList(getContext().getAssets().list("")).contains("upgrade.apk")){
+                check(Activation.ready(c)&&!Updates.apk(c).exists()&&!Updates.prefs(c).contains("token"),"Clean public AVD");
+                File tmp=File.createTempFile("update-test-",".apk",c.getCacheDir());
+                try{
+                    try(InputStream in=getContext().getAssets().open("upgrade.apk")){java.nio.file.Files.copy(in,tmp.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
+                    StringBuilder digest=new StringBuilder("sha256:");
+                    for(byte n:java.security.MessageDigest.getInstance("SHA-256").digest(java.nio.file.Files.readAllBytes(tmp.toPath())))digest.append(String.format(Locale.ROOT,"%02x",n&255));
+                    long code=Updates.version(c.getPackageManager().getPackageInfo(c.getPackageName(),0))+1;
+                    Updates.verify(c,tmp,code,digest.toString());
+                    check(tmp.renameTo(Updates.apk(c)),"Cache real signed APK");
+                    check(Updates.prefs(c).edit().putLong("code",code).putString("digest",digest.toString()).commit(),"Save identity");
+                }finally{tmp.delete();}
+            }
             String name="Upgrade "+UUID.randomUUID();store.create(name);store.write(name,"upgrade.txt",name);
             check(saved.edit().putString("name",name).putString("config",fingerprint).commit(),"Save marker");
         }else{
@@ -102,6 +116,61 @@ public class WorkbenchInstrumentation extends Instrumentation {
             check(c.getSystemService(android.app.job.JobScheduler.class).getPendingJob(701)!=null,"Daily after PIN");
             RootfsStore.deleteTree(store.project(name).toPath());saved.edit().clear().commit();
         }
+    }
+    private void widgetGrid(Context c){
+        Activity screen=startActivitySync(new Intent(c,SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        SharedPreferences saved=c.getSharedPreferences("home-widgets",0);
+        String grid=saved.getString("grid",null),old=saved.getString("layout",null);
+        try{runOnMainSync(()->{
+            saved.edit().remove("grid").putString("layout","[[0,0,2,1],[1,4,1,1],[2,5,1,1]]").apply();
+            for(int columns:new int[]{3,4,5,6}){
+                WidgetBoard board=new WidgetBoard(screen,Prefs.get(screen),Ui.PANEL,columns);
+                for(int height:new int[]{304,532,760,228}){
+                    int w=Ui.dp(c,columns*80),h=Ui.dp(c,height);
+                    board.measure(MeasureSpec.makeMeasureSpec(w,MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(h,MeasureSpec.EXACTLY));
+                    board.layout(0,0,w,h);
+                    check(board.getChildCount()==2&&board.getChildAt(0).getBottom()<board.getChildAt(1).getTop(),"Clock above monitor");
+                    android.widget.LinearLayout panel=(android.widget.LinearLayout)board.getChildAt(1);
+                    check(panel.getChildCount()==2&&panel.getWidth()>w-Ui.dp(c,10)&&panel.getHeight()<=Ui.dp(c,76),"Compact combined row");
+                    check(h-panel.getBottom()<=Ui.dp(c,5),"Bottom anchor");
+                }
+            }
+            saved.edit().putString("layout","[[3,1,1,2],[5,0,1,1],[2,4,2,1]]").apply();
+            WidgetBoard custom=new WidgetBoard(screen,Prefs.get(screen),Ui.PANEL,4);
+            int size=MeasureSpec.makeMeasureSpec(Ui.dp(c,320),MeasureSpec.EXACTLY);
+            custom.measure(size,size);
+            check(custom.getChildCount()==3&&"Co-op".contentEquals(custom.getChildAt(1).getContentDescription()),"Legacy custom widgets retained");
+            check(custom.getChildAt(0).getMeasuredHeight()>custom.getChildAt(1).getMeasuredHeight(),"Custom height retained");
+        });}finally{saved.edit().putString("grid",grid).putString("layout",old).commit();runOnMainSync(screen::finish);}
+    }
+    private void stopForUpdate(Context c)throws Exception{
+        TerminalSessions manager=TerminalSessions.INSTANCE;
+        LinkActivity link=(LinkActivity)startActivitySync(new Intent(c,LinkActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        java.lang.reflect.Method start=LinkActivity.class.getDeclaredMethod("start",boolean.class,String.class);start.setAccessible(true);
+        java.lang.reflect.Field field=LinkActivity.class.getDeclaredField("group");field.setAccessible(true);
+        LinkGroup[] group={null};CountDownLatch done=new CountDownLatch(1);boolean[] ok={false};
+        try{
+            runOnMainSync(()->{try{
+                manager.create(c,c.getFilesDir());
+                if(RootfsStore.prepared(c.getFilesDir(),RootfsCatalog.forAbi(Build.SUPPORTED_ABIS[0])))manager.createLinux(c);
+                ConsoleSession.INSTANCE.execute("exec sleep 50",c.getFilesDir(),c.getFilesDir());
+                start.invoke(link,true,"127.0.0.1");group[0]=(LinkGroup)field.get(link);
+            }catch(Exception e){throw new RuntimeException(e);}});
+            long deadline=SystemClock.elapsedRealtime()+10000;
+            while(group[0].invitation.isEmpty()&&SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(30);
+            check(!group[0].invitation.isEmpty(),"Co-op active before update");
+            runOnMainSync(()->{
+                check(UpdateStop.hasWork()&&ConsoleSession.INSTANCE.busy()&&LinkActivity.active,"Running tasks");
+                UpdateStop.begin(c,stopped->{ok[0]=stopped;done.countDown();});
+                try{manager.create(c,c.getFilesDir());throw new AssertionError("Shell launched during shutdown");}catch(IOException expected){checks++;}
+            });
+            check(done.await(38,TimeUnit.SECONDS)&&ok[0],"All update tasks stopped");
+            runOnMainSync(()->{
+                check(!UpdateStop.hasWork()&&!manager.linuxActive()&&manager.list().isEmpty(),"No running sessions");
+                check(group[0].closed&&group[0].server.isClosed()&&!LinkActivity.closing(),"Co-op socket closed");
+                UpdateStop.finish();check(!UpdateStop.active(),"Update barrier released");
+            });
+        }finally{runOnMainSync(()->{UpdateStop.finish();link.finish();manager.closeAll();ConsoleSession.INSTANCE.stop();});}
     }
     private void screens(Context c)throws Exception{
         for(Class<?> cls:new Class<?>[]{PhoneActivity.class,SettingsActivity.class,UpdatesActivity.class,LinkActivity.class,StoreActivity.class,RuntimeActivity.class,SessionsActivity.class}){
@@ -146,6 +215,8 @@ public class WorkbenchInstrumentation extends Instrumentation {
         Node host=new Node(),a=new Node(),b=new Node();ExecutorService pool=Executors.newCachedThreadPool();
         try{
             check(Build.HARDWARE.startsWith("ranchu"),"AVD");
+            if("grid".equals(stage)){widgetGrid(c);result.putString("stream","PASS: widget grid "+checks);return;}
+            if("shutdown".equals(stage)){stopForUpdate(c);result.putString("stream","PASS: update shutdown "+checks);return;}
             if("alerts".equals(stage)){alerts(c);result.putString("stream","PASS: fonts and notifications "+checks);return;}
             if("catalog".equals(stage)){
                 check(work.mkdir(),"Catalog fixture");File apk=new File(work,"fixture.apk");

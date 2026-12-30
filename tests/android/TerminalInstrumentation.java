@@ -63,7 +63,9 @@ public class TerminalInstrumentation extends Instrumentation implements Terminal
         click(recreated,"terminal CAPS");input(view,"caps_stay\n");await("CAPS_STAY");
         input(view,"CAPS_");click(recreated,"terminal SHIFT");input(view,"ab\n");await("CAPS_aB");
         click(recreated,"terminal CAPS");click(recreated,"terminal CTRL");input(view,"c");await("KEYS_PROMPT");
-        raw("PS1='RAW_'PROMPT; stty -echo -icanon min 1 time 0; printf 'RAW_%s\\n' KEYS; cat -v\r","RAW_KEYS");
+        // Keep stty and cat in the same foreground job. Interactive mksh can otherwise
+        // restore echo between commands and interleave a second copy of the input.
+        raw("PS1='RAW_'PROMPT; sh -c 'stty -echo -icanon min 1 time 0; printf \"RAW_%s\\n\" KEYS; exec cat -v'\r","RAW_KEYS");
         input(view,"QUICK_");click(recreated,"terminal CTRL");waitForIdleSync();
         runOnMainSync(()->{for(String key:new String[]{"Ctrl+A","Ctrl+C","Ctrl+V","Ctrl+Z"})check(find(recreated.getWindow().getDecorView(),key).isShown(),key+" visible");});
         click(recreated,"Ctrl+A");await("QUICK_^A");waitForIdleSync();

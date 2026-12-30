@@ -16,6 +16,7 @@ p.add_argument('--rootfs',action='store_true',help='Run isolated rootfs tests in
 p.add_argument('--monitor',action='store_true',help='Run resource monitor sampling/UI/lifecycle tests')
 p.add_argument('--workbench',action='store_true',help='Offline LAN loopback and update guards on emulator-5580')
 p.add_argument('--upgrade-before',action='store_true',help='Stage a disposable project before upgrading emulator-5580')
+p.add_argument('--stage-update',action='store_true',help='Also cache the signed standard APK for manual installer UI testing on emulator-5580')
 p.add_argument('--proot',action='store_true',help='Run offline PRoot/Linux ELF/PTy tests on a disposable emulator')
 p.add_argument('--debian',action='store_true',help='Run real Debian/glibc shell/PTy integration; requires --download-rootfs and emulator')
 p.add_argument('--debian-network',action='store_true',help='Opt in to guest DNS, signed apt indexes, ca-certificates/curl install and HTTPS; requires --debian')
@@ -25,6 +26,7 @@ p.add_argument('--download-rootfs',action='store_true',help='Opt in to official 
 args=p.parse_args()
 if args.workbench and args.serial!='emulator-5580':p.error('Disposable emulator-5580 only')
 if args.upgrade_before and not args.workbench:p.error('Use --workbench --upgrade-before')
+if args.stage_update and not args.upgrade_before:p.error('Use --stage-update with --workbench --upgrade-before')
 if sum((args.rootfs,args.monitor,args.proot,args.debian,args.workbench))>1:
     p.error('Select only one test suite')
 if args.proot and not args.serial.startswith('emulator-'):
@@ -71,6 +73,10 @@ with zipfile.ZipFile(out/'unsigned.apk','a')as z:
     if args.workbench:
         z.write(out/'probe-signed.apk','assets/probe.apk')
         z.write(out/'fixture-2.apk','assets/fixture.apk')
+        if args.stage_update:
+            with zipfile.ZipFile(ROOT/'dist'/STANDARD_APK) as zapp:
+                if 'assets/mote-opencode.json' in zapp.namelist():raise SystemExit('Standard build only')
+            z.write(ROOT/'dist'/STANDARD_APK,'assets/upgrade.apk')
     if args.xingchi_profile:
         from personal_apk import ASSET,profile
         z.writestr(ASSET,profile('invalid-offline-test-only'))
@@ -101,6 +107,10 @@ print(result.stdout)
 if 'PASS:' not in result.stdout or 'FAIL:' in result.stdout:
     raise SystemExit('Android instrumentation failed')
 if args.workbench and not args.upgrade_before:
+    for stage in ('grid','shutdown'):
+        result=subprocess.check_output(adb+['shell','am','instrument','-w','-r','-e','upgrade',stage,component])
+        print(result.decode('utf8',errors='replace'))
+        if b'PASS:' not in result or b'FAIL:' in result:raise SystemExit(stage+' instrumentation failed')
     if b'package:' in subprocess.run(adb+['shell','pm','path','dev.mote.fixture'],capture_output=True).stdout:raise SystemExit('Unexpected existing fixture')
     run(adb+['install',out/'fixture-1.apk'])
     try:

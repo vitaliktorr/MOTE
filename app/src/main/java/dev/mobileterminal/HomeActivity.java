@@ -116,7 +116,7 @@ public final class HomeActivity extends Activity {
             public void onViewAttachedToWindow(View v){update.run();}
             public void onViewDetachedFromWindow(View v){date.removeCallbacks(update);}
         });
-        widgets=new WidgetBoard(this,p,glass);LinearLayout.LayoutParams area=new LinearLayout.LayoutParams(-1,0,1);area.bottomMargin=dp(small?0:10);home.addView(widgets,area);
+        widgets=new WidgetBoard(this,p,glass,columns);LinearLayout.LayoutParams area=new LinearLayout.LayoutParams(-1,0,1);area.bottomMargin=dp(small?0:6);home.addView(widgets,area);
         shortcuts=new LinearLayout(this);shortcuts.setOrientation(1);home.addView(shortcuts);
         bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER);home.addView(bar,box(-1,dp(small?64:80)));
         if(!small){

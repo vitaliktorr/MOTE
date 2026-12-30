@@ -9,9 +9,18 @@ import java.io.*;
 import java.net.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class LinkActivity extends Activity {
     static volatile boolean active;
+    private static final Set<LinkActivity> connected=Collections.newSetFromMap(new WeakHashMap<>());
+    private static final AtomicInteger tasks=new AtomicInteger();
+    static void disconnectAll(){for(LinkActivity screen:new ArrayList<>(connected))screen.disconnect();}
+    static boolean closing(){return tasks.get()!=0;}
+    private static void task(String name,Runnable action){
+        tasks.incrementAndGet();
+        new Thread(()->{try{action.run();}finally{tasks.decrementAndGet();}},name).start();
+    }
     private Prefs p;private ProjectStore store;private LinkGroup group;
     private final AtomicBoolean incoming=new AtomicBoolean();
     private final List<EditText> weights=new ArrayList<>();
@@ -43,7 +52,7 @@ public final class LinkActivity extends Activity {
         }catch(Exception e){Ui.error(this,e);}
     }
     private void start(boolean host,String value){
-        if(group!=null)return;active=true;int session=++generation;
+        if(group!=null||UpdateStop.active())return;connected.add(this);active=true;int session=++generation;
         LinkGroup g=new LinkGroup(new LinkGroup.Events(){
             public void changed(){runOnUiThread(()->{if(session==generation)refresh();});}
             public void report(String text){runOnUiThread(()->{if(session==generation)report.setText(text);});}
@@ -70,7 +79,7 @@ public final class LinkActivity extends Activity {
             serverStatus=Ui.text(this,"",14,p.accent());body.addView(serverStatus);
         }
         body.addView(Ui.button(this,p.t("Отправить копию проекта…","Send project copy…"),()->pick(false)));
-        new Thread(()->{try{if(host)g.host(value);else g.join(value);}catch(Exception ignored){}finally{runOnUiThread(()->{if(group==g){disconnect();Ui.toast(this,p.t("Соединение закрыто. Проверь сеть и приглашение.","Connection closed. Check network and invite."));}});}},"link").start();
+        task("link",()->{try{if(host)g.host(value);else g.join(value);}catch(Exception ignored){}finally{runOnUiThread(()->{if(group==g){disconnect();Ui.toast(this,p.t("Соединение закрыто. Проверь сеть и приглашение.","Connection closed. Check network and invite."));}});}});
     }
     private void refresh(){
         boolean host=group.server!=null;
@@ -132,14 +141,14 @@ public final class LinkActivity extends Activity {
                 try{
                     LinkServer s=new LinkServer(group,store,name,selected,shares,()->runOnUiThread(this::counts));server=s;
                     serverButton.setText(p.t("Остановить сервер","Stop server"));serverStatus.setText("…");for(EditText w:weights)w.setEnabled(false);
-                    new Thread(()->{try{s.serve(()->runOnUiThread(this::counts));}catch(Exception e){runOnUiThread(()->{if(server==s){stopServer();Ui.error(this,e);}});}},"link-http").start();
+                    task("link-http",()->{try{s.serve(()->runOnUiThread(this::counts));}catch(Exception e){runOnUiThread(()->{if(server==s){stopServer();Ui.error(this,e);}});}});
                 }catch(Exception e){Ui.error(this,e);}
             }).show();
         }).show();
     }
     private void counts(){if(server!=null)serverStatus.setText("http://127.0.0.1:8081/\ngzip · "+server.served);}
     private void stopServer(){
-        LinkServer s=server;server=null;if(s!=null)new Thread(s::close).start();
+        LinkServer s=server;server=null;if(s!=null)task("link-http-close",s::close);
         if(serverButton!=null){serverButton.setText(p.t("Веб-сервер группы…","Team web server…"));serverStatus.setText("");for(EditText w:weights)w.setEnabled(true);}
     }
     private void pick(boolean scan){
@@ -158,15 +167,15 @@ public final class LinkActivity extends Activity {
     private interface Action{void run()throws Exception;}
     private void confirm(String project,String text,Action action){new AlertDialog.Builder(this).setTitle(project).setMessage(text).setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(d,i)->work(action)).show();}
     private void work(Action action){if(busy||group==null)return;busy=true;LinkGroup g=group;report.setText("…");
-        new Thread(()->{try{action.run();runOnUiThread(()->{if(group==g&&report.getText().toString().equals("…"))report.setText(p.t("Готово","Done"));});}
+        task("link-job",()->{try{action.run();runOnUiThread(()->{if(group==g&&report.getText().toString().equals("…"))report.setText(p.t("Готово","Done"));});}
             catch(Exception e){runOnUiThread(()->{if(group==g)report.setText(p.t("Операция прервана: ","Operation aborted: ")+e.getClass().getSimpleName());});}
-            finally{runOnUiThread(()->{if(group==g)busy=false;});}},"link-job").start();}
+            finally{runOnUiThread(()->{if(group==g)busy=false;});}});}
     private void receive(String from,byte[] data){
         if(group==null||isFinishing()||isDestroyed()){incoming.set(false);return;}
         EditText name=Ui.edit(this,p.t("Новое имя проекта","New project name"));name.setSingleLine();
         new AlertDialog.Builder(this).setTitle("ZIP · "+from).setMessage(p.t("Сохраняй только доверенные проекты. Проверь код перед запуском.","Accept trusted projects only. Review before running.")).setView(name).setNegativeButton(android.R.string.cancel,null)
             .setPositiveButton(p.t("Импорт","Import"),(d,i)->{String n=name.getText().toString();work(()->store.importZip(n,new ByteArrayInputStream(data)));}).setOnDismissListener(d->incoming.set(false)).show();
     }
-    private void disconnect(){generation++;stopServer();LinkGroup old=group;group=null;active=false;members=null;busy=false;weights.clear();if(old!=null)new Thread(old::close).start();if(!isFinishing()&&!isDestroyed())home();}
+    private void disconnect(){generation++;stopServer();LinkGroup old=group;group=null;connected.remove(this);active=!connected.isEmpty();members=null;busy=false;weights.clear();if(old!=null)task("link-close",old::close);if(!isFinishing()&&!isDestroyed())home();}
     @Override protected void onDestroy(){super.onDestroy();if(group!=null)disconnect();}
 }

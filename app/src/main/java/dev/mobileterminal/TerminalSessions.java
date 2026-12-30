@@ -21,6 +21,7 @@ final class TerminalSessions extends TerminalLog implements TerminalSessionClien
     private int nextId=1;
     List<TerminalSession> list(){return new ArrayList<>(sessions);}
     TerminalSession create(Context c,File cwd) throws IOException {
+        if(UpdateStop.active())throw new IOException(Prefs.get(c).t("Идёт обновление MOTE","Updating MOTE"));
         if(sessions.size()>=4)throw new IOException("Maximum 4 sessions / Не более 4 сессий");
         File home=new File(c.getFilesDir(),"terminal-home"),tmp=new File(c.getFilesDir(),"tmp");
         if((!home.isDirectory()&&!home.mkdirs())||(!tmp.isDirectory()&&!tmp.mkdirs()))throw new IOException("Cannot create shell directories");
@@ -54,6 +55,7 @@ final class TerminalSessions extends TerminalLog implements TerminalSessionClien
         return launch(c,action+" · "+name,"/bin/sh","-c","cd \"$1\" && "+command,"mote","/projects/"+name);
     }
     TerminalSession launch(Context c,String task,String... command)throws IOException{
+        if(UpdateStop.active())throw new IOException(Prefs.get(c).t("Идёт обновление MOTE","Updating MOTE"));
         if(linuxActive()){
             if(task!=null)throw new IOException(Prefs.get(c).t("Сначала останови текущую сессию Linux.","Stop the current Linux session first."));
             selected=linux.terminal();return selected;
