@@ -14,6 +14,15 @@ import zipfile
 from mote_version import CODE, VERSION, STANDARD_APK
 
 ROOT=Path(__file__).resolve().parents[1]
+BETA=VERSION not in ('1.0.0','2.0.0')
+TITLE='MOTE '+VERSION+(' — бета' if BETA else ' — релиз')
+
+def check_public_apk(z):
+    names=z.namelist()
+    blocked=('activation.bin','mote-opencode.json','.key','.jks','.keystore','.p12','.pem','.apk')
+    if (z.testzip() or len(names)!=len(set(names)) or any(n.lower().endswith(blocked) for n in names)
+            or 'assets/public-start' not in names or z.read('assets/public-start')!=b'MOTE'):
+        raise SystemExit('Not a public build')
 
 def publish_with_gh(repo,dest,digest,size):
     """Use an existing GitHub CLI login; credentials stay with gh."""
@@ -36,24 +45,24 @@ def publish_with_gh(repo,dest,digest,size):
     slug='github.com/'+repo
     notes=ROOT/'docs'/('release-'+VERSION+'.md')
     changes=notes.read_text(encoding='utf-8').strip()+'\n\n' if notes.exists() else ''
-    cli('gh','release','create',tag,'--repo',slug,'--draft','--target',sha,'--title','MOTE '+VERSION,
-        '--notes',changes+'Android 8+ · ARM64 / x86_64. Скачайте **'+dest.name+'**. При первом запуске нужен PIN владельца. Обновления: Настройки MOTE → Обновления · GitHub.\n\n'+digest,str(dest))
+    cli('gh','release','create',tag,'--repo',slug,'--draft','--target',sha,'--title',TITLE,
+        *(['--prerelease'] if BETA else []),'--notes',changes+digest,str(dest))
     release=json.loads(cli('gh','release','view',tag,'--repo',slug,'--json','databaseId,isDraft,tagName,targetCommitish'))
     endpoint='/releases/'+str(int(release['databaseId']))
     draft=api(endpoint)
     assets=draft['assets']
-    if (not draft['draft'] or draft['tag_name']!=tag or draft['target_commitish']!=sha or len(assets)!=1
+    if (not draft['draft'] or draft['prerelease']!=BETA or draft['name']!=TITLE or draft['tag_name']!=tag or draft['target_commitish']!=sha or len(assets)!=1
         or assets[0]['name']!=dest.name or assets[0]['size']!=size or assets[0].get('digest')!=digest):
         raise SystemExit('Draft metadata mismatch; inspect it on GitHub')
     if check_remote()['id']!=meta['id']:raise SystemExit('Repository changed; left as draft')
-    result=api(endpoint,'--method','PATCH','-F','draft=false','-f','make_latest=true')
-    if result['draft'] or api('/releases/latest')['id']!=draft['id']:raise SystemExit('Check latest release on GitHub')
+    result=api(endpoint,'--method','PATCH','-F','draft=false','-f','make_latest='+('false' if BETA else 'true'))
+    if result['draft'] or result['prerelease']!=BETA or (not BETA and api('/releases/latest')['id']!=draft['id']):raise SystemExit('Check release on GitHub')
     print('Published',repo,tag,sha)
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--java-home',required=True)
-    parser.add_argument('--publish',metavar='OWNER/REPO',help='Publish to vitaliktorr/MOTE with --gh, or a private repository')
+    parser.add_argument('--publish',metavar='OWNER/REPO',help='Publish a verified public build; the official channel requires --gh')
     parser.add_argument('--gh',action='store_true',help='Use GitHub CLI login and require the default branch to match the local commit')
     opts=parser.parse_args()
     apk=ROOT/'dist'/STANDARD_APK
@@ -61,10 +70,7 @@ def main():
     java=Path(opts.java_home)/'bin/java.exe'
     subprocess.run([java,'-jar',sdk/'lib/apksigner.jar','verify',apk],check=True)
     with zipfile.ZipFile(apk) as z:
-        verifier=(Path(os.environ['LOCALAPPDATA'])/'MOTE/private/activation.bin').read_bytes()
-        if len(verifier)!=48 or z.read('assets/activation.bin')!=verifier:raise SystemExit('Missing activation verifier')
-        if z.testzip() or any(n.endswith(('mote-opencode.json','xingchi.key','.jks')) for n in z.namelist()):
-            raise SystemExit('Not a standard build')
+        check_public_apk(z)
     info=subprocess.check_output([sdk/'aapt2.exe','dump','badging',apk]).decode('utf-8',errors='replace')
     match=re.match(r"package: name='dev.mobileterminal' versionCode='([1-9][0-9]*)' versionName='([0-9.]+)'",info)
     if not match:raise SystemExit('Unexpected package')
@@ -95,12 +101,12 @@ def main():
         finally:conn.close()
     meta=request('GET','')
     if meta.get('private') is not True or meta.get('full_name','').lower()!=repo.lower():raise SystemExit('Private repository required')
-    draft=request('POST','/releases',{'draft':True,'tag_name':'v'+version,'name':'MOTE '+version})
+    draft=request('POST','/releases',{'draft':True,'tag_name':'v'+version,'name':TITLE,'prerelease':BETA})
     endpoint='/releases/'+str(int(draft['id']))
     uploaded=request('POST',endpoint+'/assets?name='+dest.name,data,True)
     if uploaded.get('digest')!=digest or uploaded.get('size')!=len(data):raise SystemExit('Asset mismatch; left as draft')
     if request('GET','').get('private') is not True:raise SystemExit('Visibility changed; left as draft')
-    request('PATCH',endpoint,{'draft':False,'make_latest':'true'})
+    request('PATCH',endpoint,{'draft':False,'make_latest':'false' if BETA else 'true'})
     print('Published',repo,'v'+version)
 
 if __name__=='__main__':main()

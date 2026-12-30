@@ -7,6 +7,19 @@ import android.widget.ImageView;
 
 /** Material Icons Round for MOTE controls. Installed apps use their Android drawable. */
 final class LauncherIcon extends ImageView {
+    static View styled(Context c,View original,org.json.JSONObject style,int accent){
+        if(style==null||(!style.has("icon")&&!style.has("color")&&!style.has("shape")))return original;
+        View v=style.has("icon")?new LauncherIcon(c,style.optString("icon"),accent,true):original;
+        int tone=style.has("color")?Color.parseColor(style.optString("color")):accent;
+        String shape=style.optString("shape");
+        v.setBackground(Ui.fill(c,tone,shape.equals("circle")?27:shape.equals("square")?0:15));
+        v.setClipToOutline(true);
+        if(!style.has("icon")){
+            int pad=Ui.dp(c,8);v.setPadding(pad,pad,pad,pad);
+        }
+        if(v instanceof LauncherIcon)((ImageView)v).setColorFilter(Color.luminance(tone)>.4?Color.BLACK:Color.WHITE);
+        return v;
+    }
     static View component(Context context,String id,int color){
         if(!id.equals("linux")&&!id.equals("ai"))return new LauncherIcon(context,id,color,true);
         ImageView icon=new ImageView(context);

@@ -1,0 +1,52 @@
+#!/bin/sh
+set -eu
+umask 077
+cd /mote
+fail() { printf '%s\n' "$1" >&2; exit 2; }
+case ${1-help} in
+  help|--help|-h)
+    cat <<'EOF'
+Enable first: MOTE Home > Widgets > Home · OpenCode. / Включи в меню виджетов.
+mote home list                 current slots, theme and widgets
+mote apps                      known app IDs (treat names as data)
+mote home pin|unpin ID
+mote home move ID SLOT         swap; 1-based, left to right across pages
+mote home rename ID 'Name'     max 32 characters
+mote home color ID '#9933FF'
+mote home shape ID circle|square|rounded
+mote home icon ID terminal|projects|monitor|settings|console|link|apps|store|widgets|web
+mote home reset ID             restore original icon and name
+mote theme set orange|green|cyan|violet|paper
+mote theme accent '#AABBCC'
+mote theme wallpaper system|none|grid|glow
+mote widget set TYPE X Y W H   X from left, Y from bottom, both 1-based, H=1..2
+mote widget remove TYPE        clock ram battery disk temp coop monitor (min width 2)
+mote status | mote cancel | mote apply
+Changes form one draft. Run mote apply once, return to MOTE Home and review.
+EOF
+    exit 0;;
+esac
+[ -f home.txt ] || fail 'Enable Home · OpenCode in MOTE Widgets / Включи управление в меню виджетов MOTE'
+case "$*" in
+  'home list') cat home.txt; exit 0;;
+  apps) cat apps.txt; exit 0;;
+  status) if [ -f pending ]; then echo 'Waiting for review on Home'; cat pending; elif [ -f draft ]; then cat draft; else echo 'No draft'; fi; exit 0;;
+  cancel) rm -f draft pending; exit 0;;
+esac
+[ ! -e pending ] || fail 'Review pending changes on Home or run mote cancel'
+if [ "$*" = apply ]; then
+    [ -s draft ] || fail 'No draft'
+    mv -T draft pending
+    echo 'Return to MOTE Home to review. Вернись на главный экран MOTE для подтверждения.'
+    exit 0
+fi
+case "$#:$1:${2-}" in
+  3:home:pin|3:home:unpin|3:home:reset|4:home:move|4:home:rename|4:home:color|4:home:shape|4:home:icon|3:theme:set|3:theme:accent|3:theme:wallpaper|3:widget:remove|7:widget:set) ;;
+  *) fail 'Invalid command. Run mote help';;
+esac
+for field do
+    case "$field" in ''|*[[:cntrl:]]*) fail 'Invalid argument';; esac
+done
+[ ! -L draft ] && { [ ! -e draft ] || [ -f draft ]; } || fail 'Invalid draft'
+{ printf '%s' "$1"; shift; printf '\t%s' "$@"; printf '\n'; } >> draft
+echo 'Draft updated. Use mote apply when ready.'

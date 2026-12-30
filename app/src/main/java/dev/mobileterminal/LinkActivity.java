@@ -27,9 +27,14 @@ public final class LinkActivity extends Activity {
     private List<LinkGroup.Peer> members;
     private TextView state,report;private LinearLayout team;private boolean busy;
     private LinkServer server;private Button serverButton;private TextView serverStatus;
-    private int generation;private Button copy;private Bitmap saving;
+    private int generation;private Button copy,qr;private Bitmap saving;
+    private AlertDialog qrDialog,confirmation;private String displayed;
     @Override public void onCreate(Bundle b){super.onCreate(b);p=Prefs.get(this);getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
-        try{store=new ProjectStore(new File(getFilesDir(),"projects"));}catch(Exception e){Ui.error(this,e);return;}home();}
+        try{store=new ProjectStore(new File(getFilesDir(),"projects"));}catch(Exception e){Ui.error(this,e);return;}home();incoming(getIntent());}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);incoming(intent);}
+    private void incoming(Intent intent){
+        String code=intent.getStringExtra("invite");intent.removeExtra("invite");if(code!=null)preview(code);
+    }
     private void home(){
         LinearLayout body=Ui.scroll(this,"Co-op · MOTE Link");
         body.addView(Ui.text(this,p.t("2–6 устройств · Wi-Fi · TLS","2–6 devices · Wi-Fi · TLS"),16,p.accent()));
@@ -39,7 +44,46 @@ public final class LinkActivity extends Activity {
         Button create=Ui.button(this,p.t("Создать группу","Create group"),this::chooseAddress);create.setBackground(Ui.surface(this,p.accent(),12));create.setTextColor(Ui.BG);host.addView(create);
         LinearLayout join=card(body,p.t("Второй телефон","Second phone"));
         EditText code=Ui.edit(this,p.t("Вставить приглашение","Paste invitation"));code.setSaveEnabled(false);code.setSingleLine();code.setInputType(129);code.setImportantForAutofill(2);code.setBackground(Ui.fill(this,Ui.BG,12));join.addView(code);
-        Button enter=Ui.button(this,p.t("Присоединиться","Join group"),()->start(false,code.getText().toString()));enter.setBackground(Ui.surface(this,Ui.tint(Ui.PANEL,p.accent(),.18f),12));join.addView(enter);
+        code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
+        Button enter=Ui.button(this,p.t("Проверить приглашение","Review invitation"),()->{String input=code.getText().toString();code.setText("");preview(input);});enter.setBackground(Ui.surface(this,Ui.tint(Ui.PANEL,p.accent(),.18f),12));join.addView(enter);
+        join.addView(Ui.button(this,p.t("Сканировать QR-код","Scan QR code"),this::scan));
+        join.addView(Ui.text(this,p.t("Вставь ссылку или код из старой версии. Камера нужна только для QR.","Paste a link or an older invite code. Camera is only used for QR."),14,Ui.MUTED));
+    }
+    private void scan(){
+        if(checkSelfPermission(android.Manifest.permission.CAMERA)!=0){requestPermissions(new String[]{android.Manifest.permission.CAMERA},2);return;}
+        startActivityForResult(new Intent(this,ScanActivity.class),2);
+    }
+    @Override public void onRequestPermissionsResult(int req,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(req,permissions,grants);
+        if(req==2){
+            if(grants.length>0&&grants[0]==0)scan();
+            else Ui.toast(this,p.t("Без камеры можно вставить ссылку.","Paste a link to join without the camera."));
+        }
+    }
+    private void preview(String input){
+        if(group!=null||active){Ui.toast(this,p.t("Сначала выйди из текущей группы.","Leave your current group first."));return;}
+        try{
+            CoopInvite invite=CoopInvite.parse(input);
+            if(confirmation!=null)confirmation.dismiss();
+            confirmation=new AlertDialog.Builder(this).setTitle(p.t("Присоединиться к группе?","Join this group?"))
+                .setMessage(p.t("Ведущий: ","Host: ")+invite.address+"\nTLS · "+invite.identity+"\n\n"+p.t("Сверь код TLS с ведущим. Телефон будет выполнять задания группы. Присоединяйся только к знакомым.","Compare the TLS ID with the host. Your phone will process group tasks. Join trusted hosts only."))
+                .setNegativeButton(android.R.string.cancel,null).setPositiveButton(p.t("Присоединиться","Join group"),(d,i)->start(false,invite.code)).show();
+        }catch(Exception invalid){Ui.toast(this,p.t("Неверное приглашение. Проверь ссылку.","Invalid invitation. Check the link."));}
+    }
+    private void copyInvite(String value){
+        ClipData clip=ClipData.newPlainText("Co-op",value);android.os.PersistableBundle extras=new android.os.PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);
+        getSystemService(ClipboardManager.class).setPrimaryClip(clip);Ui.toast(this,p.t("Скопировано. Передай лично и очисти буфер.","Copied. Share privately and clear your clipboard."));
+    }
+    private void showQr(LinkGroup g){
+        String value=g.invitation;if(value.isEmpty())return;
+        try{
+            CoopInvite invite=CoopInvite.parse(value);com.google.zxing.common.BitMatrix matrix=CoopInvite.qr(value);
+            int w=matrix.getWidth();int[] pixels=new int[w*w];
+            for(int y=0;y<w;y++)for(int x=0;x<w;x++)pixels[y*w+x]=matrix.get(x,y)?0xff000000:0xffffffff;
+            ImageView image=new ImageView(this);image.setAdjustViewBounds(true);image.setImageBitmap(Bitmap.createBitmap(pixels,w,w,Bitmap.Config.RGB_565));
+            displayed=value;qrDialog=new AlertDialog.Builder(this).setTitle("Co-op · TLS · "+invite.identity).setView(image)
+                .setPositiveButton(android.R.string.ok,null).setNeutralButton(p.t("Код для 0.5.1","Copy 0.5.1 code"),(d,i)->{if(value.equals(g.invitation))copyInvite(value);}).show();
+        }catch(Exception e){Ui.toast(this,p.t("Не удалось показать QR-код","QR code unavailable"));}
     }
     private LinearLayout card(LinearLayout parent,String title){
         LinearLayout box=Ui.panel(this);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=Ui.dp(this,14);parent.addView(box,lp);
@@ -52,7 +96,7 @@ public final class LinkActivity extends Activity {
         }catch(Exception e){Ui.error(this,e);}
     }
     private void start(boolean host,String value){
-        if(group!=null||UpdateStop.active())return;connected.add(this);active=true;int session=++generation;
+        if(group!=null||active||UpdateStop.active())return;connected.add(this);active=true;int session=++generation;
         LinkGroup g=new LinkGroup(new LinkGroup.Events(){
             public void changed(){runOnUiThread(()->{if(session==generation)refresh();});}
             public void report(String text){runOnUiThread(()->{if(session==generation)report.setText(text);});}
@@ -63,19 +107,19 @@ public final class LinkActivity extends Activity {
         Button leave=Ui.button(this,host?p.t("Закрыть группу","Close group"):p.t("Отключиться","Disconnect"),this::disconnect);
         leave.setTextColor(Ui.BG==0xffeeeade?0xffa53016:0xffffae9c);body.addView(leave);
         if(host){
-            copy=Ui.button(this,p.t("Скопировать приглашение","Copy invitation"),()->{
+            qr=Ui.button(this,p.t("Показать QR-код","Show QR code"),()->showQr(g));qr.setEnabled(false);body.addView(qr);
+            copy=Ui.button(this,p.t("Скопировать ссылку","Copy invite link"),()->{
                 String invite=g.invitation;if(invite.isEmpty())return;
-                ClipData clip=ClipData.newPlainText("Co-op",invite);android.os.PersistableBundle extras=new android.os.PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);
-                getSystemService(ClipboardManager.class).setPrimaryClip(clip);Ui.toast(this,p.t("Скопировано. Передай лично и очисти буфер.","Copied. Share privately and clear your clipboard."));
+                copyInvite(CoopInvite.PREFIX+invite);
             });copy.setEnabled(false);body.addView(copy);
-            body.addView(Ui.text(this,p.t("Укажи доли заданий в процентах. Сумма — 100%.","Set task shares in percent. Total: 100%."),14,Ui.MUTED));
+            body.addView(Ui.text(this,p.t("Доли заданий в сумме дают 100%. Память и файлы остаются на своих устройствах.","Task shares must total 100%. Each phone keeps its own memory and storage."),14,Ui.MUTED));
         }
         team=Ui.column(this);team.setPadding(0,0,0,0);body.addView(team);
         report=Ui.text(this,"",14,Ui.TEXT);body.addView(report);
         if(host){
             body.addView(Ui.button(this,p.t("Совместный рендер · PNG","Render together · PNG"),this::renderImage));
             body.addView(Ui.button(this,p.t("Распределить анализ проекта…","Distribute project analysis…"),()->pick(true)));
-            serverButton=Ui.button(this,p.t("Веб-сервер группы…","Team web server…"),this::serve);body.addView(serverButton);
+            serverButton=Ui.button(this,p.t("Локальный веб-сервер · gzip…","Local web server · gzip…"),this::serve);body.addView(serverButton);
             serverStatus=Ui.text(this,"",14,p.accent());body.addView(serverStatus);
         }
         body.addView(Ui.button(this,p.t("Отправить копию проекта…","Send project copy…"),()->pick(false)));
@@ -84,7 +128,11 @@ public final class LinkActivity extends Activity {
     private void refresh(){
         boolean host=group.server!=null;
         state.setText(host?"TLS · "+group.server.getInetAddress().getHostAddress()+" · "+group.peers.size()+" / 5":p.t("Соединение по TLS","Connected via TLS"));
-        if(host)copy.setEnabled(!group.invitation.isEmpty());
+        if(host){
+            String value=group.invitation;copy.setEnabled(!value.isEmpty());qr.setEnabled(!value.isEmpty());
+            if(qrDialog!=null&&!value.equals(displayed))qrDialog.dismiss();
+            try{state.append("\nTLS ID · "+CoopInvite.parse(value).identity);}catch(Exception ignored){}
+        }
         if(host&&members!=null&&members.equals(group.peers))return;
         if(server!=null)stopServer();
         members=new ArrayList<>(group.peers);team.removeAllViews();weights.clear();int size=members.size()+1;
@@ -120,7 +168,9 @@ public final class LinkActivity extends Activity {
         });
     }
     @Override protected void onActivityResult(int req,int code,Intent data){
-        super.onActivityResult(req,code,data);Bitmap image=saving;saving=null;
+        super.onActivityResult(req,code,data);
+        if(req==2){if(code==RESULT_OK&&data!=null)incoming(data);return;}
+        Bitmap image=saving;saving=null;
         if(req!=1||image==null||code!=RESULT_OK||data==null||data.getData()==null)return;
         new Thread(()->{
             try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null||!image.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("PNG");}
@@ -135,7 +185,7 @@ public final class LinkActivity extends Activity {
         int[] shares=new int[weights.size()];
         try{for(int j=0;j<shares.length;j++)shares[j]=Integer.parseInt(weights.get(j).getText().toString());LinkGroup.assign(0,shares);}catch(Exception e){Ui.error(this,e);return;}
         new AlertDialog.Builder(this).setTitle("public/index.html").setItems(projects.toArray(new String[0]),(d,i)->{
-            String name=projects.get(i);String message=p.t("Все приложения телефона смогут читать файлы public/ (html, css, js, txt, json). По запросам браузера файлы передаются участникам для gzip-сжатия. Только доверенные файлы и участники. Доли запросов: ","All apps on this phone can read public/ files (html, css, js, txt, json). Files are sent to peers for gzip compression on browser requests. Only use trusted files and peers. Request shares: ")+Arrays.toString(shares);
+            String name=projects.get(i);String message=p.t("Сервер доступен только на этом телефоне. Все его приложения смогут читать public/ (html, css, js, txt, json). Файлы передаются доверенным участникам для сжатия. Доли заданий gzip: ","Server available only on this phone. All its apps can read public/ (html, css, js, txt, json). Files are sent to trusted peers for compression. Shares of gzip tasks: ")+Arrays.toString(shares);
             new AlertDialog.Builder(this).setTitle(name).setMessage(message).setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(a,k)->{
                 if(group==null||!selected.equals(group.peers)||server!=null)return;
                 try{
@@ -149,7 +199,7 @@ public final class LinkActivity extends Activity {
     private void counts(){if(server!=null)serverStatus.setText("http://127.0.0.1:8081/\ngzip · "+server.served);}
     private void stopServer(){
         LinkServer s=server;server=null;if(s!=null)task("link-http-close",s::close);
-        if(serverButton!=null){serverButton.setText(p.t("Веб-сервер группы…","Team web server…"));serverStatus.setText("");for(EditText w:weights)w.setEnabled(true);}
+        if(serverButton!=null){serverButton.setText(p.t("Локальный веб-сервер · gzip…","Local web server · gzip…"));serverStatus.setText("");for(EditText w:weights)w.setEnabled(true);}
     }
     private void pick(boolean scan){
         if(busy||members==null||members.isEmpty()){Ui.toast(this,p.t("Дождись участников или завершения задачи","Wait for peers or job completion"));return;}
@@ -176,6 +226,6 @@ public final class LinkActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("ZIP · "+from).setMessage(p.t("Сохраняй только доверенные проекты. Проверь код перед запуском.","Accept trusted projects only. Review before running.")).setView(name).setNegativeButton(android.R.string.cancel,null)
             .setPositiveButton(p.t("Импорт","Import"),(d,i)->{String n=name.getText().toString();work(()->store.importZip(n,new ByteArrayInputStream(data)));}).setOnDismissListener(d->incoming.set(false)).show();
     }
-    private void disconnect(){generation++;stopServer();LinkGroup old=group;group=null;connected.remove(this);active=!connected.isEmpty();members=null;busy=false;weights.clear();if(old!=null)task("link-close",old::close);if(!isFinishing()&&!isDestroyed())home();}
+    private void disconnect(){generation++;if(qrDialog!=null)qrDialog.dismiss();qrDialog=null;displayed=null;stopServer();LinkGroup old=group;group=null;connected.remove(this);active=!connected.isEmpty();members=null;busy=false;weights.clear();if(old!=null)task("link-close",old::close);if(!isFinishing()&&!isDestroyed())home();}
     @Override protected void onDestroy(){super.onDestroy();if(group!=null)disconnect();}
 }

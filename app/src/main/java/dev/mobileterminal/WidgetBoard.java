@@ -72,9 +72,13 @@ final class WidgetBoard extends ViewGroup {
             while(!placeOthers(null,0,-1))if(++rows>10)throw new IllegalArgumentException();
         }catch(Exception bad){defaults();}
     }
-    private void save(){
+    JSONArray snapshot(){
         JSONArray layout=new JSONArray().put(columns).put(rows);for(Item i:items)layout.put(new JSONArray().put(i.type).put(i.cell).put(i.w).put(i.h));
-        saved.edit().putString("grid",layout.toString()).apply();rebuild(false);
+        return layout;
+    }
+    private void save(){
+        saved.edit().putString("grid",snapshot().toString()).apply();rebuild(false);
+        if(activity instanceof HomeActivity)((HomeActivity)activity).publishHome();
     }
     private HomeMeter meter(int type){
         int[] icons={0,R.drawable.ic_memory,R.drawable.ic_battery_saver,R.drawable.ic_folder,R.drawable.ic_monitor_heart,R.drawable.ic_link};
@@ -207,8 +211,10 @@ final class WidgetBoard extends ViewGroup {
         ArrayList<String> labels=new ArrayList<>();labels.add(prefs.t("Добавить виджет","Add widget"));
         for(Item i:items)labels.add(names[i.type]+"   ·   "+i.w+" × "+i.h);
         labels.add(prefs.t("Вернуть исходный вид","Restore defaults"));
+        if(activity instanceof HomeActivity)labels.add(prefs.t("Рабочий стол · OpenCode","Home · OpenCode"));
         new AlertDialog.Builder(activity).setTitle(prefs.t("Виджеты MOTE","MOTE widgets")).setItems(labels.toArray(new String[0]),(d,n)->{
             if(n==0)choose(null);else if(n<=items.size())edit(items.get(n-1));
+            else if(n>items.size()+1)((HomeActivity)activity).editHome();
             else new AlertDialog.Builder(activity).setMessage(prefs.t("Вернуть исходное расположение виджетов?","Restore the original widget layout?"))
                 .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(a,k)->{defaults();save();}).show();
         }).show();

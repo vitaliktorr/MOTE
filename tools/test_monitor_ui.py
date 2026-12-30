@@ -29,6 +29,7 @@ assert any('Resource monitor' in n.get('text','') or 'Монитор ресур�
 assert any('PSS:' in n.get('text','') for n in nodes) and any('MiB' in n.get('text','') for n in nodes)
 (root/'docs/screenshots/monitor.png').write_bytes(call('exec-out','screencap','-p'))
 call('shell','input','keyevent','4')
-assert any(n.get('text','').startswith('RAM ') for n in tree().iter('node'))
+panel=next(n for n in tree().iter('node') if n.get('content-desc')=='Resource monitor')
+assert any('GB' in n.get('text','') for n in panel.iter('node'))
 (root/'docs/screenshots/home-monitor.png').write_bytes(call('exec-out','screencap','-p'))
 print('PASS: 4 actual home panel / monitor navigation checks')

@@ -35,6 +35,9 @@ public final class ProotRuntime {
      * This initial build executes native 64-bit guests only, not 32-bit/QEMU.
      */
     public static Launch command(Context context,File root,File projects,File temporary,String... command)throws IOException{
+        return withHome(context,root,projects,temporary,null,command);
+    }
+    static Launch withHome(Context context,File root,File projects,File temporary,File exchange,String... command)throws IOException{
         root=directory(root);projects=directory(projects);temporary=directory(temporary);
         if(root.equals(projects)||projects.toPath().startsWith(root.toPath())||root.toPath().startsWith(projects.toPath())
             ||temporary.toPath().startsWith(root.toPath())||root.toPath().startsWith(temporary.toPath())
@@ -48,10 +51,11 @@ public final class ProotRuntime {
         // dpkg needs link/rename semantics; use upstream's explicit emulation.
         ArrayList<String> args=new ArrayList<>(Arrays.asList(binary.getPath(),"--kill-on-exit","--link2symlink","-0","-r",root.getPath(),
             "-b","/dev","-b","/proc","-b",projects.getPath()+":/projects","-w","/projects"));
+        if(exchange!=null)args.addAll(Arrays.asList("-b",directory(exchange).getPath()+":/mote"));
         // Host TMPDIR is needed by PRoot/android-shmem. Do not pass it (or the
         // loader configuration) into guest programs. env belongs to the rootfs.
         args.addAll(Arrays.asList("/usr/bin/env","-i","HOME=/root","TMPDIR=/tmp",
-            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"+(exchange==null?"":":/mote/bin"),
             "TERM=xterm-256color","LANG=C.UTF-8","SHELL=/bin/sh","USER=root","LOGNAME=root"));
         args.addAll(Arrays.asList(command));
         return new Launch(binary.getPath(),root.getPath(),args.toArray(new String[0]),new String[]{

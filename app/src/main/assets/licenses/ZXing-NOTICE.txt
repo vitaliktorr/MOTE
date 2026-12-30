@@ -1,0 +1,4 @@
+ZXing Core 3.5.3 (QR Code reader and writer)
+Copyright ZXing authors. Licensed under Apache License 2.0 (LICENSE.Apache-2.0).
+https://github.com/zxing/zxing/tree/zxing-3.5.3/core
+Unmodified sources: https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3-sources.jar

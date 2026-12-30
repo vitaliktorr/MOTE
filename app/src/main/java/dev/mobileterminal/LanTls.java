@@ -43,8 +43,11 @@ final class LanTls {
         server=(SSLServerSocket)tls.getServerSocketFactory().createServerSocket(port,5,bind);
         server.setEnabledProtocols(new String[]{"TLSv1.2"});
     }
-    static SSLSocket client(String[] parts,int port)throws Exception{
+    static void validate(String[] parts)throws IOException{
         if(parts.length!=3||!parts[1].matches("[a-zA-Z0-9_-]{43}")||!parts[2].matches("[a-zA-Z0-9_-]{24}"))throw new IOException("Invitation");
+    }
+    static SSLSocket client(String[] parts,int port)throws Exception{
+        validate(parts);
         SSLContext tls=SSLContext.getInstance("TLS");tls.init(null,new TrustManager[]{new X509TrustManager(){
             public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
             public void checkClientTrusted(X509Certificate[] c,String a)throws java.security.cert.CertificateException{throw new java.security.cert.CertificateException();}

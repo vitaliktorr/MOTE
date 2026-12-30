@@ -60,11 +60,11 @@ def main():
     if not 16<=len(secret)<=512 or not all(33<=b<=126 for b in secret):
         raise SystemExit('Invalid local API key format')
     payload=profile(secret.decode('ascii'))
-    unsigned=ROOT/'build/manual/unsigned.apk'
+    unsigned=ROOT/'build/manual-pin/unsigned.apk'
     dest=directory/f'MOTE-{VERSION}-PRIVATE.apk'
     with zipfile.ZipFile(unsigned) as z:
-        if ASSET in z.namelist() or b'OpenCodeProfile;' not in z.read('classes.dex'):
-            raise SystemExit('Rebuild the standard APK with tools/build.py first')
+        if ASSET in z.namelist() or 'assets/public-start' in z.namelist() or 'assets/activation.bin' not in z.namelist() or b'OpenCodeProfile;' not in z.read('classes.dex'):
+            raise SystemExit('Rebuild the local APK with tools/build.py --pin first')
     with tempfile.TemporaryDirectory(dir=directory) as folder:
         tmp=Path(folder)
         shutil.copyfile(unsigned,tmp/'unsigned.apk')

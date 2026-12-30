@@ -15,6 +15,6 @@ with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
                 if f.resolve()!=f.absolute() or f.name.lower().startswith('.env') or f.name.lower().endswith(('activation.bin','mote-opencode.json','.key','.jks','.keystore','.apk','.pem','.p12','.pyc')):
                     raise SystemExit('Unexpected private or generated file: '+str(f.relative_to(ROOT)))
                 z.write(f,'mobileterminal/'+f.relative_to(ROOT).as_posix())
-    for name in ('README.md','NOTICE.md','AGENTS.md','.gitignore'):
+    for name in ('README.md','BUILD.md','NOTICE.md','AGENTS.md','.gitignore'):
         z.write(ROOT/name,'mobileterminal/'+name)
 print(dest)

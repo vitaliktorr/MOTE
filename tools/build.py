@@ -62,9 +62,10 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--java-home', default=os.environ.get('JAVA_HOME'))
     p.add_argument('--ndk', default=str(CACHE / 'android-ndk-r27c'))
+    p.add_argument('--pin',action='store_true',help='Build a separate local-only PIN variant')
     args = p.parse_args()
     activation = Path(os.environ['LOCALAPPDATA'])/'MOTE/private/activation.bin'
-    if not activation.is_file() or activation.stat().st_size!=48:
+    if args.pin and (not activation.is_file() or activation.stat().st_size!=48):
         raise SystemExit('Run python tools/setup_pin.py before building')
     java_home = Path(args.java_home) if args.java_home else None
     if not java_home:
@@ -75,7 +76,7 @@ def main():
     java = java_home / 'bin' / 'java.exe'
     javac = java_home / 'bin' / 'javac.exe'
     platform, tools = get_sdk()
-    build = ROOT / 'build' / 'manual'
+    build = ROOT / 'build' / ('manual-pin' if args.pin else 'manual')
     build.mkdir(parents=True, exist_ok=True)
     generated = build / 'generated'
     classes = build / 'classes'
@@ -117,7 +118,11 @@ def main():
         sources += list((vendor / module / 'src/main/java').rglob('*.java'))
     source_list = build / 'sources.txt'
     source_list.write_text('\n'.join('"' + str(s).replace('\\', '/') + '"' for s in sources), encoding='utf-8')
+    qr = ROOT / 'third_party/zxing/core-3.5.3-sources.jar'
+    if hashlib.sha256(qr.read_bytes()).hexdigest() != 'f983454400d73652ad5236413ba7eba48072e042982a84b10e1468506f4b28ae':
+        raise SystemExit('ZXing source checksum mismatch')
     run([javac, '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-classpath', android,
+         '-sourcepath', qr, '-implicit:class',
          '-d', classes, '@' + str(source_list)])
     classjar = build / 'classes.jar'
     with zipfile.ZipFile(classjar, 'w', zipfile.ZIP_DEFLATED) as z:
@@ -126,12 +131,13 @@ def main():
     run([java, '-cp', tools / 'lib' / 'd8.jar', 'com.android.tools.r8.D8', '--lib', android,
          '--min-api', '26', '--output', dex, classjar])
     with zipfile.ZipFile(unsigned, 'a', zipfile.ZIP_DEFLATED) as z:
-        z.write(activation, 'assets/activation.bin')
+        if args.pin:z.write(activation, 'assets/activation.bin')
+        else:z.writestr('assets/public-start',b'MOTE')
         z.write(ROOT/'apps/index.json','assets/apps.json')
         # Windows aapt2 can mix backslashes in nested asset local headers. Use POSIX ZIP paths.
         for file in (app / 'assets').rglob('*'):
             if file.is_file():
-                if file.name.lower() in {'activation.bin','mote-opencode.json','xingchi.key'}:
+                if file.name.lower() in {'activation.bin','mote-opencode.json','xingchi.key','public-start'}:
                     raise SystemExit('Unexpected private asset')
                 z.write(file, 'assets/' + file.relative_to(app / 'assets').as_posix())
         for file in dex.glob('*.dex'):
@@ -145,7 +151,7 @@ def main():
         run([java_home / 'bin' / 'keytool.exe', '-genkeypair', '-keystore', key, '-storepass',
              'android', '-keypass', 'android', '-alias', 'pocket-debug', '-keyalg', 'RSA',
              '-keysize', '2048', '-validity', '10000', '-dname', 'CN=Mobile Terminal Local Debug'])
-    output = ROOT / 'dist' / STANDARD_APK
+    output = activation.parent/f'MOTE-{VERSION}-PIN.apk' if args.pin else ROOT/'dist'/STANDARD_APK
     output.parent.mkdir(exist_ok=True)
     run([java, '-jar', tools / 'lib' / 'apksigner.jar', 'sign', '--ks', key, '--ks-key-alias',
          'pocket-debug', '--ks-pass', 'pass:android', '--key-pass', 'pass:android', '--out', output, aligned])

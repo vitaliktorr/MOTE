@@ -75,7 +75,9 @@ final class TerminalSessions extends TerminalLog implements TerminalSessionClien
             linuxNetworkWarning+=(linuxNetworkWarning.isEmpty()?"":"\n")+warning;
             Ui.toast(c,warning);
         }
-        ProotRuntime.Launch launch=ProotRuntime.command(c,root,projects,tmp,command);
+        File exchange=null;
+        try{exchange=HomeBridge.prepare(c,root);}catch(IOException e){Ui.toast(c,Prefs.get(c).t("Команды mote недоступны. Проверь каталоги Debian.","mote commands unavailable. Check Debian directories."));}
+        ProotRuntime.Launch launch=ProotRuntime.withHome(c,root,projects,tmp,exchange,command);
         linux=new LinuxSession();closingLinux=false;
         linux.setListener(value->{
             TerminalSession terminal=value.terminal();

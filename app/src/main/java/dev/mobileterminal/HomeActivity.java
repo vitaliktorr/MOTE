@@ -18,12 +18,19 @@ public final class HomeActivity extends Activity {
         final String name,id;final Intent intent;final boolean local;
         Entry(String name,String id,Intent intent,boolean local){this.name=name;this.id=id;this.intent=intent;this.local=local;}
     }
-    private final ArrayList<Entry> all=new ArrayList<>(),shown=new ArrayList<>(),desktop=new ArrayList<>();
+    private final ArrayList<Entry> all=new ArrayList<>(),shown=new ArrayList<>();
+    private final Map<String,Entry> entries=new LinkedHashMap<>();
     private final ArrayList<String> dock=new ArrayList<>();
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private final android.util.LruCache<String,Drawable.ConstantState> icons=new android.util.LruCache<>(64);
     private Prefs p;
-    private Set<String> pins;
+    private HomeLayout layout;
+    private HomeEditor editor;
+    private Entry moving;
+    private View ghost,highlight;
+    private int sourcePage,edge;
+    private boolean moved;
+    private float lastX,lastY;
     private WidgetBoard widgets;
     private LinearLayout home,drawer,shortcuts,bar;
     private EditText search;
@@ -53,7 +60,7 @@ public final class HomeActivity extends Activity {
             getPreferences(0).edit().putBoolean("askedUpdateNotifications",true).apply();
             if(checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},701);
         }
-        p=Prefs.get(this);pins=new HashSet<>(getPreferences(0).getStringSet("pins",new HashSet<>(Arrays.asList("linux","ai","projects","terminal"))));
+        p=Prefs.get(this);editor=null;
         render();load();
         monitor=new ResourceMonitor.Loop(this,5000,s->{
             widgets.update(s);
@@ -61,7 +68,7 @@ public final class HomeActivity extends Activity {
         });monitor.start();
     }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(drawer!=null&&drawer.getVisibility()==View.VISIBLE)showDrawer(false);}
-    @Override protected void onPause(){if(widgets!=null)widgets.cancelMove();if(banner!=null)banner.detach();if(monitor!=null)monitor.stop();super.onPause();}
+    @Override protected void onPause(){generation++;cancelShortcut();if(editor!=null)editor.pause();if(widgets!=null)widgets.cancelMove();if(banner!=null)banner.detach();if(monitor!=null)monitor.stop();super.onPause();}
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus&&banner!=null)banner.removed(null);}
     @Override protected void onDestroy(){generation++;if(unlocked)unregisterReceiver(packages);worker.shutdownNow();icons.evictAll();super.onDestroy();}
     private LauncherIcon action(String icon,String label,Runnable task){
@@ -149,6 +156,7 @@ public final class HomeActivity extends Activity {
     }
     @Override public boolean dispatchTouchEvent(MotionEvent e){
         if(!unlocked||drawer==null||widgets.dragging())return super.dispatchTouchEvent(e);
+        if(moving!=null)return dragShortcut(e);
         boolean list=drawer.getVisibility()==View.VISIBLE;
         switch(e.getActionMasked()){
             case MotionEvent.ACTION_DOWN:x=e.getX();y=e.getY();drag=false;canDismiss=!grid.canScrollVertically(-1);break;
@@ -156,10 +164,10 @@ public final class HomeActivity extends Activity {
                 if(drag)return true;
                 float dx=e.getX()-x,dy=e.getY()-y;
                 boolean vertical=Math.abs(dy)>dp(50)&&Math.abs(dy)>1.4*Math.abs(dx);
-                boolean horizontal=!list&&Math.abs(dx)>dp(65)&&Math.abs(dx)>1.4*Math.abs(dy)&&desktop.size()>capacity;
+                boolean horizontal=!list&&Math.abs(dx)>dp(65)&&Math.abs(dx)>1.4*Math.abs(dy)&&pages()>1;
                 if((vertical&&(!list||(dy>0&&canDismiss)))||horizontal){
                     drag=true;MotionEvent cancel=MotionEvent.obtain(e);cancel.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancel);cancel.recycle();
-                    if(horizontal){page=Math.floorMod(page+(dx<0?1:-1),(desktop.size()+capacity-1)/capacity);place();}
+                    if(horizontal){page=Math.floorMod(page+(dx<0?1:-1),pages());place();}
                     else if(list)showDrawer(false);else if(dy<0)showDrawer(true);else shade();
                     return true;
                 }break;
@@ -167,35 +175,94 @@ public final class HomeActivity extends Activity {
         }
         return super.dispatchTouchEvent(e);
     }
+    private boolean beginShortcut(Entry item,View source){
+        sourcePage=page;moving=item;moved=false;source.setAlpha(.25f);
+        ghost=tile(item,true,true);ghost.measure(View.MeasureSpec.makeMeasureSpec(source.getWidth(),View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(source.getHeight(),View.MeasureSpec.EXACTLY));
+        int[] at=new int[2];source.getLocationInWindow(at);
+        ghost.layout(at[0],at[1],at[0]+source.getWidth(),at[1]+source.getHeight());
+        ghost.setScaleX(1.1f);ghost.setScaleY(1.1f);ghost.setAlpha(.9f);
+        ((ViewGroup)getWindow().getDecorView()).getOverlay().add(ghost);return true;
+    }
+    private final Runnable turnPage=()->{
+        if(moving==null||edge==0||page+edge<0||page+edge>=pages())return;
+        page+=edge;place();shortcuts.post(()->{if(moving!=null)target(lastX,lastY);});
+    };
+    private int target(float px,float py){
+        if(highlight!=null){highlight.setBackground(null);highlight=null;}
+        int[] at=new int[2];shortcuts.getLocationInWindow(at);
+        int col=Math.max(0,Math.min(columns-1,(int)((px-at[0])*columns/Math.max(1,shortcuts.getWidth()))));
+        for(int r=0;r<shortcuts.getChildCount();r++){
+            View row=shortcuts.getChildAt(r);
+            if(row instanceof LinearLayout&&py>=at[1]+row.getTop()&&py<at[1]+row.getBottom()){
+                highlight=((LinearLayout)row).getChildAt(col);
+                highlight.setBackground(Ui.fill(this,(p.accent()&0xffffff)|0x55000000,16));
+                return page*capacity+r*columns+col;
+            }
+        }
+        return -1;
+    }
+    private void cancelShortcut(){
+        if(moving==null)return;
+        shortcuts.removeCallbacks(turnPage);edge=0;highlight=null;
+        ((ViewGroup)getWindow().getDecorView()).getOverlay().remove(ghost);ghost=null;moving=null;page=sourcePage;place();
+    }
+    private boolean dragShortcut(MotionEvent e){
+        int action=e.getActionMasked();lastX=e.getX();lastY=e.getY();
+        if(action==MotionEvent.ACTION_MOVE){
+            float dx=lastX-x,dy=lastY-y;
+            if(Math.hypot(dx,dy)>dp(8))moved=true;
+            ghost.setTranslationX(dx);ghost.setTranslationY(dy);target(lastX,lastY);
+            int next=!moved?0:lastX<dp(26)?-1:lastX>getWindow().getDecorView().getWidth()-dp(26)?1:0;
+            if(next!=edge){edge=next;shortcuts.removeCallbacks(turnPage);if(edge!=0)shortcuts.postDelayed(turnPage,500);}
+        }else if(action==MotionEvent.ACTION_UP||action==MotionEvent.ACTION_CANCEL||action==MotionEvent.ACTION_POINTER_DOWN){
+            MotionEvent cancel=MotionEvent.obtain(e);cancel.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancel);cancel.recycle();
+            Entry item=moving;int pos=target(lastX,lastY);cancelShortcut();
+            if(action==MotionEvent.ACTION_UP){
+                if(!moved)options(item);
+                else if(pos>=0){layout.move(item.id,pos);page=pos/capacity;saveLayout();}
+            }
+        }
+        return true;
+    }
     private void open(Entry item){
         try{if(drawer.getVisibility()==View.VISIBLE)showDrawer(false);startActivity(item.intent);}catch(Exception e){Ui.error(this,e);}
     }
     private boolean options(Entry item){
-        boolean pinned=desktop.contains(item);String label=pinned?p.t("Убрать с главной","Remove from Home"):p.t("На главный экран","Add to Home");
-        new android.app.AlertDialog.Builder(this).setTitle(item.name).setItems(item.local?new String[]{label}:new String[]{label,p.t("О приложении","App info")},(d,i)->{
+        boolean pinned=layout.slots.contains(item.id);String label=pinned?p.t("Убрать с главной","Remove from Home"):p.t("На главный экран","Add to Home");
+        String edit=p.t("Рабочий стол · OpenCode","Home · OpenCode");
+        ArrayList<String> menu=new ArrayList<>();menu.add(label);menu.add(edit);
+        if(pinned)menu.add(p.t("Настроить ярлык","Customize shortcut"));
+        if(!item.local)menu.add(p.t("О приложении","App info"));
+        new android.app.AlertDialog.Builder(this).setTitle(item.name).setItems(menu.toArray(new String[0]),(d,i)->{
             if(i==0){
-                if(item.id.startsWith("web/")){
-                    Set<String> hidden=new HashSet<>(getPreferences(0).getStringSet("hiddenWeb",Collections.emptySet()));
-                    if(pinned)hidden.add(item.id);else hidden.remove(item.id);pins.remove(item.id);getPreferences(0).edit().putStringSet("hiddenWeb",hidden).apply();
-                }else if(!pins.add(item.id))pins.remove(item.id);
-                getPreferences(0).edit().putStringSet("pins",new HashSet<>(pins)).apply();page=0;place();
+                layout.pin(item.id,!pinned);if(!pinned)page=layout.slots.indexOf(item.id)/capacity;saveLayout();
             }
+            else if(i==1)editHome();
+            else if(i==2&&pinned&&editor!=null)editor.customize(item.id);
             else startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+item.intent.getComponent().getPackageName())));
         }).show();return true;
     }
     private View tile(Entry item,boolean label,boolean onHome){
         LinearLayout tile=new LinearLayout(this);tile.setOrientation(1);tile.setGravity(Gravity.CENTER);tile.setPadding(0,dp(5),0,dp(5));
-        int size=dp(onHome?54:50);View icon;
-        if(item.local)icon=LauncherIcon.component(this,item.id,p.accent());
+        int size=dp(onHome?54:50);boolean shortcut=onHome&&label;
+        View icon=shortcut?previewIcon(item.id,layout,p):icon(item,p.accent());
+        tile.addView(icon,box(size,size));
+        if(label){TextView text=Ui.text(this,shortcut?layout.label(item.id,item.name):item.name,14,Ui.TEXT);text.setGravity(Gravity.CENTER);text.setSingleLine();text.setEllipsize(TextUtils.TruncateAt.END);text.setPadding(dp(1),dp(6),dp(1),0);tile.addView(text,box(-1,-2));}
+        else tile.setContentDescription(item.name);
+        if(onHome){tile.setOnClickListener(v->open(item));tile.setOnLongClickListener(v->shortcut&&v.isPressed()?beginShortcut(item,v):options(item));}
+        return tile;
+    }
+    View previewIcon(String id,HomeLayout proposed,Prefs theme){
+        return LauncherIcon.styled(this,icon(entries.get(id),theme.accent()),proposed.styles.optJSONObject(id),theme.accent());
+    }
+    private View icon(Entry item,int accent){
+        View icon;
+        if(item.local)icon=LauncherIcon.component(this,item.id,accent);
         else{
             ImageView v=new ImageView(this);Drawable.ConstantState state=icons.get(item.id);
             try{Drawable d=state==null?getPackageManager().getActivityIcon(item.intent.getComponent()):state.newDrawable(getResources());if(d.getConstantState()!=null)icons.put(item.id,d.getConstantState());v.setImageDrawable(d);}catch(Exception ignored){v.setImageDrawable(getPackageManager().getDefaultActivityIcon());}icon=v;
         }
-        tile.addView(icon,box(size,size));
-        if(label){TextView text=Ui.text(this,item.name,14,Ui.TEXT);text.setGravity(Gravity.CENTER);text.setSingleLine();text.setEllipsize(TextUtils.TruncateAt.END);text.setPadding(dp(1),dp(6),dp(1),0);tile.addView(text,box(-1,-2));}
-        else tile.setContentDescription(item.name);
-        if(onHome){tile.setOnClickListener(v->open(item));tile.setOnLongClickListener(v->options(item));}
-        return tile;
+        return icon;
     }
     private void local(String name,String id,Class<?> cls){all.add(new Entry(name,id,new Intent(this,cls),true));}
     private void load(){
@@ -224,25 +291,51 @@ public final class HomeActivity extends Activity {
                 for(int i=0;i<4;i++){
                     String id=fallback[i];for(Entry a:apps)if(a.intent.getComponent().getPackageName().equals(defaults.get(i))&&!dock.contains(a.id)){id=a.id;break;}dock.add(id);
                 }
-                Collator collator=Collator.getInstance(p.ru()?new Locale("ru"):Locale.ENGLISH);apps.sort((a,b)->collator.compare(a.name,b.name));all.addAll(apps);place();filter();
+                Collator collator=Collator.getInstance(p.ru()?new Locale("ru"):Locale.ENGLISH);apps.sort((a,b)->collator.compare(a.name,b.name));all.addAll(apps);
+                cancelShortcut();entries.clear();Map<String,String> names=new LinkedHashMap<>();
+                for(Entry entry:all){entries.put(entry.id,entry);names.put(entry.id,entry.name);}
+                layout=new HomeLayout(getPreferences(0),entries.keySet());
+                if(editor!=null)editor.pause();
+                HomeEditor current=new HomeEditor(this,p,layout,names,capacity,widgets);
+                editor=current;place();filter();
+                // Adding the shortcut rows changes how much height the widget grid gets.
+                // A posted task can run before measurement, publishing the old grid.
+                WidgetBoard board=widgets;
+                board.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){
+                    public boolean onPreDraw(){
+                        board.getViewTreeObserver().removeOnPreDrawListener(this);
+                        board.post(()->{if(token==generation&&editor==current)current.review();});
+                        return true;
+                    }
+                });
             });
         });
     }
+    void editHome(){if(editor!=null)editor.manage();}
+    void publishHome(){if(editor!=null)widgets.post(()->{if(editor!=null)editor.publish();});}
+    private void saveLayout(){layout.write(getPreferences(0).edit()).apply();place();publishHome();}
+    private int pages(){return layout==null?1:Math.max(1,(layout.slots.size()+capacity-1)/capacity);}
     private void place(){
-        desktop.clear();shortcuts.removeAllViews();bar.removeAllViews();
-        for(Entry e:all)if(pins.contains(e.id)||e.id.startsWith("web/")&&!getPreferences(0).getStringSet("hiddenWeb",Collections.emptySet()).contains(e.id))desktop.add(e);
-        if(page*capacity>=desktop.size())page=0;
-        int end=Math.min(desktop.size(),(page+1)*capacity);
-        for(int i=page*capacity;i<end;i+=columns){
+        shortcuts.removeAllViews();bar.removeAllViews();
+        page=Math.min(page,pages()-1);
+        int end=Math.min(layout.slots.size(),(page+1)*capacity);
+        // Leave rows in place when dragging from a full page onto a partly filled one.
+        int visibleEnd=pages()>1?(page+1)*capacity:end;
+        for(int i=page*capacity;i<visibleEnd;i+=columns){
             LinearLayout row=new LinearLayout(this);shortcuts.addView(row);
-            for(int j=i;j<i+columns;j++)row.addView(j<end?tile(desktop.get(j),true,true):new View(this),stretch());
+            for(int j=i;j<i+columns;j++){
+                Entry entry=j<end?entries.get(layout.slots.get(j)):null;
+                View v=entry==null?new View(this):tile(entry,true,true);
+                if(entry==null)v.setMinimumHeight(dp(86));else if(entry==moving)v.setAlpha(.25f);
+                row.addView(v,stretch());
+            }
         }
-        if(desktop.size()>capacity){TextView dots=Ui.text(this,"",12,p.accent());dots.setGravity(Gravity.CENTER);for(int n=0;n*capacity<desktop.size();n++)dots.append(n==page?" ● ":" · ");shortcuts.addView(dots);}
+        if(pages()>1){TextView dots=Ui.text(this,"",12,p.accent());dots.setGravity(Gravity.CENTER);for(int n=0;n<pages();n++)dots.append(n==page?" ● ":" · ");shortcuts.addView(dots);}
         for(int i=0;i<dock.size();i++){
             if(i==2){LauncherIcon apps=new LauncherIcon(this,"apps",p.accent(),true);apps.setContentDescription(p.t("Все приложения","All apps"));apps.setOnClickListener(v->showDrawer(true));FrameLayout center=new FrameLayout(this);center.addView(apps,new FrameLayout.LayoutParams(dp(54),dp(54),Gravity.CENTER));bar.addView(center,stretch());}
             for(Entry item:all)if(item.id.equals(dock.get(i))){bar.addView(tile(item,false,true),stretch());break;}
         }
     }
     private void filter(){String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);shown.clear();for(Entry e:all)if(e.name.toLowerCase(Locale.ROOT).contains(q)||e.id.equals("link")&&"mote link coop кооп".contains(q))shown.add(e);adapter.notifyDataSetChanged();}
-    @Override public void onBackPressed(){if(!unlocked)finish();else if(drawer.getVisibility()==View.VISIBLE)showDrawer(false);else if(page!=0){page=0;place();}}
+    @Override public void onBackPressed(){if(!unlocked)finish();else if(moving!=null)cancelShortcut();else if(drawer.getVisibility()==View.VISIBLE)showDrawer(false);else if(page!=0){page=0;place();}}
 }

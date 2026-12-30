@@ -117,6 +117,35 @@ public class WorkbenchInstrumentation extends Instrumentation {
             RootfsStore.deleteTree(store.project(name).toPath());saved.edit().clear().commit();
         }
     }
+    private void homeAndInvites(Context c)throws Exception{
+        String invite="coop2:192.168.1.7/"+LanTls.code(new byte[32])+"/"+LanTls.secret();
+        com.google.zxing.common.BitMatrix matrix=CoopInvite.qr(invite);int w=matrix.getWidth();byte[] pixels=new byte[w*w];
+        for(int y=0;y<w;y++)for(int x=0;x<w;x++)pixels[x*w+w-1-y]=matrix.get(x,y)?0:(byte)255;
+        String scanned=CoopInvite.read(new com.google.zxing.PlanarYUVLuminanceSource(pixels,w,w,0,0,w,w,false));
+        CoopInvite decoded=CoopInvite.parse(scanned);
+        check(decoded.code.equals(invite)&&decoded.address.equals("192.168.1.7")&&decoded.identity.length()==10,"Rotated QR round-trip");
+        check(CoopInvite.parse(invite).code.equals(invite)&&CoopInvite.parse(invite.substring(6)).code.equals(invite.substring(6)),"Old invitations");
+        for(String bad:new String[]{"",scanned+"/",scanned+"?a",scanned.substring(0,scanned.length()-1),scanned.replace("192.168.1.7","8.8.8.8"),scanned.replace("192.168.1.7","localhost"),scanned.replace("192.168.1.7","127.0.0.1"),scanned.replace("join#","join/"),scanned.replace("coop2:","")}){
+            try{CoopInvite.parse(bad);throw new AssertionError("Invalid invite");}catch(IOException expected){checks++;}
+        }
+        SharedPreferences scratch=c.getSharedPreferences("home-test",0);scratch.edit().clear().commit();
+        Map<String,String> names=new LinkedHashMap<>();for(String id:new String[]{"linux","ai","projects","terminal","web/demo","monitor","settings","link","console"})names.put(id,id);
+        HomeLayout layout=new HomeLayout(scratch,names.keySet());
+        check(layout.slots.equals(Arrays.asList("linux","ai","projects","terminal","web/demo")),"Initial order");
+        layout.move("ai",7);layout.pin("web/demo",false);layout.write(scratch.edit()).commit();
+        layout=new HomeLayout(scratch,names.keySet());check(layout.slots.get(1).isEmpty()&&layout.slots.get(7).equals("ai")&&!layout.slots.contains("web/demo"),"Gaps and web unpin");
+        for(String id:names.keySet())layout.pin(id,true);layout.move("ai",8);layout.write(scratch.edit()).commit();
+        layout=new HomeLayout(scratch,names.keySet());check(layout.slots.get(8).equals("ai")&&layout.slots.size()==9,"Cross-page swap");
+        scratch.edit().clear().commit();
+        org.json.JSONArray grid=new org.json.JSONArray("[4,4,[0,12,2,1],[6,0,4,1]]");Prefs prefs=Prefs.parse(Prefs.DEFAULT);
+        HomePlan plan=new HomePlan(layout,prefs,grid,names);
+        plan.parse("home\tmove\tai\t1\nhome\trename\tai\tCode\nhome\tcolor\tai\t#123456\ntheme\tset\tviolet\nwidget\tset\tclock\t2\t3\t2\t1\n");
+        check(plan.layout.slots.get(0).equals("ai")&&plan.layout.label("ai","").equals("Code")&&plan.grid.getJSONArray(2).getInt(1)==9,"Draft effect");
+        check(layout.slots.get(8).equals("ai")&&layout.styles.length()==0&&grid.getJSONArray(2).getInt(1)==12&&prefs.json.getString("theme").equals("orange"),"Preview isolation");
+        for(String bad:new String[]{"home\tmove\tai\t0","home\tmove\tai\t99","home\tpin\tunknown","home\trename\tai\tFoo\u202eBar","theme\taccent\tbad","theme\tset\tred","widget\tset\tclock\t1\t1\t2\t1","widget\tset\tmonitor\t1\t1\t1\t1","exec\tsh\tcmd",String.join("\n",Collections.nCopies(49,"home\tpin\tai"))}){
+            try{new HomePlan(layout,prefs,grid,names).parse(bad);throw new AssertionError("Invalid draft");}catch(IllegalArgumentException expected){checks++;}
+        }
+    }
     private void widgetGrid(Context c){
         Activity screen=startActivitySync(new Intent(c,SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         SharedPreferences saved=c.getSharedPreferences("home-widgets",0);
@@ -203,9 +232,20 @@ public class WorkbenchInstrumentation extends Instrumentation {
                         };
                         manager.project(c,name,"ai");
                     }catch(Exception e){throw new RuntimeException(e);}});
-                    boolean opened=tui.await(90,TimeUnit.SECONDS);runOnMainSync(manager::stopLinux);
+                    boolean opened=tui.await(90,TimeUnit.SECONDS);boolean skill=false;
+                    if(opened){
+                        // Inspect autocomplete only. Never submit a model prompt.
+                        runOnMainSync(()->manager.selected.write("@mote-ho"));
+                        long deadline=SystemClock.elapsedRealtime()+12000;
+                        do{
+                            SystemClock.sleep(150);
+                            runOnMainSync(()->text[0]=manager.selected.getEmulator().getScreen().getTranscriptText());
+                            skill=text[0].contains("mote-home")||text[0].contains("MOTE Home");
+                        }while(!skill&&SystemClock.elapsedRealtime()<deadline);
+                    }
+                    runOnMainSync(manager::stopLinux);
                     check(stopped.await(10,TimeUnit.SECONDS),"Project OpenCode exited");
-                    runOnMainSync(()->{manager.runtimeListener=null;manager.close(manager.selected);});check(opened,"Project OpenCode TUI");
+                    runOnMainSync(()->{manager.runtimeListener=null;manager.close(manager.selected);});check(opened,"Project OpenCode TUI");check(skill,"Home skill in autocomplete");
                 }
             }
         }finally{RootfsStore.deleteTree(store.project(name).toPath());}
@@ -259,6 +299,7 @@ public class WorkbenchInstrumentation extends Instrumentation {
                 result.putString("stream","PASS: GitHub public endpoint: "+status);return;
             }
             if(stage!=null){upgrade(c);result.putString("stream","PASS: upgrade "+stage+" checks: "+checks);return;}
+            homeAndInvites(c);
             check(work.mkdir(),"fixture");ProjectStore store=new ProjectStore(work);store.create("demo");
             check(PocketIme.extraKeys(Prefs.parse(Prefs.DEFAULT)).get(7).equals("ENTER"),"Dedicated IME Enter follows Del");
             for(int i=0;i<8;i++)store.write("demo","f"+i+".py","# TODO\n# FIXME\n");
