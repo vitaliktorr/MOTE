@@ -1,0 +1,117 @@
+package dev.mobileterminal;
+
+import android.app.*;
+import android.os.Bundle;
+import android.widget.*;
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public final class LinkActivity extends Activity {
+    static volatile boolean active;
+    private Prefs p;private ProjectStore store;private LinkGroup group;
+    private final AtomicBoolean incoming=new AtomicBoolean();
+    private final List<EditText> weights=new ArrayList<>();
+    private List<LinkGroup.Peer> members;
+    private TextView state,report;private LinearLayout team;private boolean busy;
+    private LinkServer server;private Button serverButton;private TextView serverStatus;
+    @Override public void onCreate(Bundle b){super.onCreate(b);p=Prefs.get(this);getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        try{store=new ProjectStore(new File(getFilesDir(),"projects"));}catch(Exception e){Ui.error(this,e);return;}home();}
+    private void home(){
+        LinearLayout body=Ui.scroll(this,"MOTE Link · LAN");
+        body.addView(Ui.text(this,p.t("Команда · 2–6 устройств","Team · 2–6 devices"),20,p.accent()));
+        body.addView(Ui.text(this,p.t("В одной локальной сети создай группу и передай приглашение доверенным участникам. Оно даёт доступ до закрытия группы. Оставь экран Link открытым. Задания: подсчёт строк, TODO и FIXME по файлам. Полученные копии открываются только как новые проекты. Удалённых команд нет.","Create a group on a shared LAN. Give the invite only to trusted members: it grants access until closed. Keep Link open. Jobs: count lines, TODO and FIXME by file. Copies import as new projects only. No remote commands."),14,Ui.TEXT));
+        body.addView(Ui.button(this,p.t("Создать группу","Create group"),this::chooseAddress));
+        EditText code=Ui.edit(this,p.t("Вставить приглашение","Paste invitation"));code.setSaveEnabled(false);code.setSingleLine();body.addView(code);
+        body.addView(Ui.button(this,p.t("Присоединиться","Join group"),()->start(false,code.getText().toString())));
+    }
+    private void chooseAddress(){
+        try{ArrayList<String> ips=new ArrayList<>();for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces()))for(InetAddress ip:Collections.list(n.getInetAddresses()))if(ip instanceof Inet4Address&&ip.isSiteLocalAddress())ips.add(ip.getHostAddress());
+            if(ips.isEmpty())throw new IOException(p.t("Нет локального IPv4","No local IPv4"));
+            new AlertDialog.Builder(this).setTitle("LAN IPv4").setItems(ips.toArray(new String[0]),(d,i)->start(true,ips.get(i))).show();
+        }catch(Exception e){Ui.error(this,e);}
+    }
+    private void start(boolean host,String value){
+        if(group!=null)return;active=true;
+        LinkGroup g=new LinkGroup(new LinkGroup.Events(){
+            public void changed(){runOnUiThread(()->{if(group!=null)refresh();});}
+            public void report(String text){runOnUiThread(()->{if(group!=null)report.setText(text);});}
+            public void received(String from,byte[] zip){if(incoming.compareAndSet(false,true))runOnUiThread(()->receive(from,zip));}
+        });group=g;
+        LinearLayout body=Ui.scroll(this,"MOTE Link · "+(host?"Host":"Peer"));
+        state=Ui.text(this,"…",13,p.accent());state.setTextIsSelectable(true);body.addView(state);
+        if(host)body.addView(Ui.text(this,p.t("Выдели и скопируй приглашение. Укажи доли по числу файлов, в сумме 100%. Это не лимит CPU.","Select and copy the invite. File shares must add up to 100%. These are not CPU limits."),13,Ui.MUTED));
+        team=Ui.column(this);body.addView(team);
+        if(host){
+            body.addView(Ui.button(this,p.t("Распределить анализ проекта…","Distribute project analysis…"),()->pick(true)));
+            serverButton=Ui.button(this,p.t("Веб-сервер группы…","Team web server…"),this::serve);body.addView(serverButton);
+            serverStatus=Ui.text(this,"",14,p.accent());body.addView(serverStatus);
+        }
+        body.addView(Ui.button(this,p.t("Отправить копию проекта…","Send project copy…"),()->pick(false)));
+        body.addView(Ui.button(this,p.t("Отключиться","Disconnect"),this::disconnect));report=Ui.text(this,"",14,Ui.TEXT);body.addView(report);
+        new Thread(()->{try{if(host)g.host(value);else g.join(value);}catch(Exception ignored){}finally{runOnUiThread(()->{if(group==g){disconnect();Ui.toast(this,p.t("Соединение закрыто. Проверь сеть и приглашение.","Connection closed. Check network and invite."));}});}},"link").start();
+    }
+    private void refresh(){
+        boolean host=group.server!=null;state.setText((host?group.invitation+"\n":"")+"TLS · "+group.peers.size()+ (host?" / 5":" / 1"));
+        if(host&&members!=null&&members.equals(group.peers))return;
+        if(server!=null)stopServer();
+        members=new ArrayList<>(group.peers);team.removeAllViews();weights.clear();int size=members.size()+1;
+        for(int i=host?0:1;i<size;i++){
+            LinkGroup.Peer peer=i==0?null:members.get(i-1);String title=i==0?"Host":peer.name;
+            team.addView(Ui.text(this,title+(host?" · %":" · "+peer.done+" files"),14,Ui.TEXT));
+            if(host){EditText w=Ui.edit(this,"%");w.setInputType(2);w.setText(String.valueOf(100/size+(i==0?100%size:0)));team.addView(w);weights.add(w);}
+        }
+    }
+    private void serve(){
+        if(server!=null){stopServer();return;}
+        if(members==null||members.isEmpty()||busy){Ui.toast(this,p.t("Нужен участник и свободная группа","Join a peer and wait for other tasks"));return;}
+        List<String> projects=store.projects();List<LinkGroup.Peer> selected=new ArrayList<>(members);
+        if(projects.isEmpty()){Ui.toast(this,p.t("Создай проект с public/index.html","Create a project with public/index.html"));return;}
+        int[] shares=new int[weights.size()];
+        try{for(int j=0;j<shares.length;j++)shares[j]=Integer.parseInt(weights.get(j).getText().toString());LinkGroup.assign(0,shares);}catch(Exception e){Ui.error(this,e);return;}
+        new AlertDialog.Builder(this).setTitle("public/index.html").setItems(projects.toArray(new String[0]),(d,i)->{
+            String name=projects.get(i);String message=p.t("Все приложения телефона смогут читать файлы public/ (html, css, js, txt, json). По запросам браузера файлы передаются участникам для gzip-сжатия. Только доверенные файлы и участники. Доли запросов: ","All apps on this phone can read public/ files (html, css, js, txt, json). Files are sent to peers for gzip compression on browser requests. Only use trusted files and peers. Request shares: ")+Arrays.toString(shares);
+            new AlertDialog.Builder(this).setTitle(name).setMessage(message).setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(a,k)->{
+                if(group==null||!selected.equals(group.peers)||server!=null)return;
+                try{
+                    LinkServer s=new LinkServer(group,store,name,selected,shares,()->runOnUiThread(this::counts));server=s;
+                    serverButton.setText(p.t("Остановить сервер","Stop server"));serverStatus.setText("…");for(EditText w:weights)w.setEnabled(false);
+                    new Thread(()->{try{s.serve(()->runOnUiThread(this::counts));}catch(Exception e){runOnUiThread(()->{if(server==s){stopServer();Ui.error(this,e);}});}},"link-http").start();
+                }catch(Exception e){Ui.error(this,e);}
+            }).show();
+        }).show();
+    }
+    private void counts(){if(server!=null)serverStatus.setText("http://127.0.0.1:8081/\ngzip · "+server.served);}
+    private void stopServer(){
+        LinkServer s=server;server=null;if(s!=null)new Thread(s::close).start();
+        if(serverButton!=null){serverButton.setText(p.t("Веб-сервер группы…","Team web server…"));serverStatus.setText("");for(EditText w:weights)w.setEnabled(true);}
+    }
+    private void pick(boolean scan){
+        if(busy||members==null||members.isEmpty()){Ui.toast(this,p.t("Дождись участников или завершения задачи","Wait for peers or job completion"));return;}
+        List<String> names=store.projects();if(names.isEmpty()){Ui.toast(this,p.t("Сначала создай проект","Create a project first"));return;}
+        new AlertDialog.Builder(this).setTitle(p.t("Проекты","Projects")).setItems(names.toArray(new String[0]),(d,i)->{
+            String project=names.get(i);List<LinkGroup.Peer> selected=new ArrayList<>(members);
+            try{if(scan){int[] shares=new int[weights.size()];for(int j=0;j<shares.length;j++)shares[j]=Integer.parseInt(weights.get(j).getText().toString());LinkGroup.assign(0,shares);
+                List<String> files=LinkGroup.sources(store,project);if(files.isEmpty())throw new IOException("No source files");
+                confirm(project,p.t("Передать исходные тексты участникам для анализа? Проверь секреты.\n","Send source text to peers for analysis? Check for secrets.\n")+android.text.TextUtils.join("\n",files),()->group.scan(store,project,files,selected,shares));
+            }else{String[] labels=new String[selected.size()];for(int j=0;j<labels.length;j++)labels[j]=selected.get(j).name;
+                new AlertDialog.Builder(this).setItems(labels,(a,k)->confirm(project,p.t("Отправить весь проект, включая скрытые файлы и возможные секреты (без .history)? ZIP ≤4 МиБ. Получатель: ","Send the entire project including hidden files and possible secrets (except .history)? ZIP ≤4 MiB. Recipient: ")+labels[k],()->LinkGroup.sendCopy(store,project,selected.get(k)))).show();}
+            }catch(Exception e){Ui.error(this,e);}
+        }).show();
+    }
+    private interface Action{void run()throws Exception;}
+    private void confirm(String project,String text,Action action){new AlertDialog.Builder(this).setTitle(project).setMessage(text).setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(d,i)->work(action)).show();}
+    private void work(Action action){if(busy||group==null)return;busy=true;LinkGroup g=group;report.setText("…");
+        new Thread(()->{try{action.run();runOnUiThread(()->{if(group==g&&report.getText().toString().equals("…"))report.setText(p.t("Готово","Done"));});}
+            catch(Exception e){runOnUiThread(()->{if(group==g)report.setText(p.t("Операция прервана: ","Operation aborted: ")+e.getClass().getSimpleName());});}
+            finally{runOnUiThread(()->{if(group==g)busy=false;});}},"link-job").start();}
+    private void receive(String from,byte[] data){
+        if(group==null||isFinishing()||isDestroyed()){incoming.set(false);return;}
+        EditText name=Ui.edit(this,p.t("Новое имя проекта","New project name"));name.setSingleLine();
+        new AlertDialog.Builder(this).setTitle("ZIP · "+from).setMessage(p.t("Сохраняй только доверенные проекты. Проверь код перед запуском.","Accept trusted projects only. Review before running.")).setView(name).setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton(p.t("Импорт","Import"),(d,i)->{String n=name.getText().toString();work(()->store.importZip(n,new ByteArrayInputStream(data)));}).setOnDismissListener(d->incoming.set(false)).show();
+    }
+    private void disconnect(){stopServer();LinkGroup old=group;group=null;active=false;members=null;busy=false;if(old!=null)new Thread(old::close).start();if(!isFinishing()&&!isDestroyed())home();}
+    @Override protected void onDestroy(){super.onDestroy();if(group!=null)disconnect();}
+}

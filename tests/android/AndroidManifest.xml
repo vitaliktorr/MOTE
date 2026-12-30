@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.mobileterminal.tests">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+    <application android:label="Mobile Terminal tests"/>
+    <instrumentation android:name="dev.mobileterminal.WorkbenchInstrumentation" android:targetPackage="dev.mobileterminal" android:functionalTest="true"/>
+    <instrumentation android:name=".TerminalInstrumentation" android:targetPackage="dev.mobileterminal" android:functionalTest="true"/>
+    <instrumentation android:name=".RootfsInstrumentation" android:targetPackage="dev.mobileterminal" android:functionalTest="true"/>
+    <instrumentation android:name=".MonitorInstrumentation" android:targetPackage="dev.mobileterminal" android:functionalTest="true"/>
+    <instrumentation android:name=".ProotInstrumentation" android:targetPackage="dev.mobileterminal" android:functionalTest="true"/>
+    <instrumentation android:name=".DebianInstrumentation" android:targetPackage="dev.mobileterminal" android:functionalTest="true"/>
+    <instrumentation android:name=".LinuxUiFixtureInstrumentation" android:targetPackage="dev.mobileterminal" android:functionalTest="true"/>
+</manifest>

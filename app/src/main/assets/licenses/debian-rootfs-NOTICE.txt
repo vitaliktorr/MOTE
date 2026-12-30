@@ -1,0 +1,21 @@
+Optional Debian rootfs: bookworm-slim / debuerreotype 20261218 (0.18).
+Source: github.com/debuerreotype/docker-debian-artifacts (Docker Official Images source).
+No Docker daemon, Termux bootstrap or remote installer is used.
+
+ARM64 commit: c6456e3451089a15330de6fa33c75d47fa1ef247
+ARM64 rootfs gzip SHA-256: e8aec582d9747d2837a39db4c7b4a443b1e28562159b1ad600f6237f25b83900
+amd64 commit: 487d9833dca11a746bb161bf9c7d7277a17c41b3
+amd64 rootfs gzip SHA-256: 4f533ded413922a274cb1da49863b31e97ccade8007d1238b7644a7534bc3200
+
+The optional rootfs is downloaded only after confirmation and is not embedded
+in this APK. Debian packages have individual licenses/copyright notices in
+/usr/share/doc/*/copyright, not one blanket repository license. Source packages
+are available via Debian mirrors and the matching snapshot references retained
+with the application's source at third_party/rootfs. Full source provenance and
+adaptations: third_party/rootfs/PROVENANCE.md in the accompanying source archive.
+
+Pinned hashes agree with upstream OCI manifests fetched over HTTPS; independent
+GPG/Sigstore verification of the rootfs has not been implemented. Guest apt
+verifies signed Debian repository metadata and package hashes. Preparation
+executes no guest code; explicit launch executes guest env and shell via PRoot.
+PRoot is not a sandbox or Android root. ARM64/Honor execution is not yet tested.

@@ -1,0 +1,11 @@
+{
+  "version": 3,
+  "theme": "orange",
+  "wallpaper": "none",
+  "fontScale": 100,
+  "language": "auto",
+  "columns": 4,
+  "accent": "#FF8500",
+  "keyboardHeight": 36,
+  "extraKeys": ["ESC", "TAB", "CTRL", "ALT", "SHIFT", "CAPS", "DEL", "HOME", "END", "PGUP", "PGDN", "LEFT", "DOWN", "UP", "RIGHT"]
+}
