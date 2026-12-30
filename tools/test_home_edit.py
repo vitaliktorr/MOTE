@@ -31,6 +31,12 @@ for source,dest in [(a,b),(b,a)]:
     assert center('Linux',tree())==dest,'drag'
     shell('am','force-stop','dev.mobileterminal');home();assert center('Linux',tree())==dest,'persistence'
 print('PASS: drag, swap and restart',flush=True)
+# Drop alongside the clock in the top row and back, crossing the monitor.
+shell('input','draganddrop',*a,606,250,650)
+top=center('Linux',tree());assert top[0]==606 and top[1]<325
+shell('am','force-stop','dev.mobileterminal');home();assert center('Linux',tree())==top
+shell('input','draganddrop',*top,*a,650);assert center('Linux',tree())==a
+print('PASS: persistent free placement beside the clock',flush=True)
 manage();tap('Enable')
 draft=['mote home move ai 1','mote home rename ai MoteDraft','mote home shape ai circle']
 submit(*draft);tap('Reject');assert center('Linux',tree())==a
@@ -40,15 +46,17 @@ submit(*draft,'mote widget remove monitor');tap('Apply');applied=tree()
 assert center('MoteDraft',applied)[0]==a[0] and 'Resource monitor' not in applied
 undo();restored=tree();assert center('OpenCode',restored)==b and 'Resource monitor' in restored
 print('PASS: Linux mote CLI, reject, invalid draft, apply and undo',flush=True)
-# 720 x 1280 at 320 dpi has four slots per page. Keep the finger within
-# the last 26 dp for over 500 ms, then drop in the partly filled row.
+# Render several pages, then drop in the partly filled row.
 assert b'720x1280' in shell('wm','size') and b'320' in shell('wm','density')
-submit('mote home pin store');tap('Apply');x,y=center('Terminal',tree())
+more=['store','scanner','settings','monitor','console','sessions','link','com.android.calendar/com.android.calendar.AllInOneActivity',
+      'com.android.deskclock/com.android.deskclock.DeskClock','com.android.email/com.android.email.activity.Welcome',
+      'com.android.gallery3d/com.android.gallery3d.app.GalleryActivity']
+submit(*['mote home pin '+item for item in more]);tap('Apply');x,y=center('Terminal',tree())
 shell('input','draganddrop',x,y,718,y,2400)
-page=tree();assert {'Store','Terminal'}<=page.keys() and 'Linux' not in page
+page=tree();assert 'Terminal' in page and 'Linux' not in page
 shell('am','force-stop','dev.mobileterminal');home()
 page=tree();assert 'Linux' in page and 'Terminal' not in page
-shell('input','swipe',600,y,110,y,245);assert {'Store','Terminal'}<=tree().keys()
+shell('input','swipe',600,y,110,y,245);assert 'Terminal' in tree()
 undo();assert center('Terminal',tree())==center('Terminal',start)
 manage();tap('Disable');shell('rm','-f','/sdcard/mote-edit.xml')
 print('PASS: drop on partial page, restart, undo and disable')

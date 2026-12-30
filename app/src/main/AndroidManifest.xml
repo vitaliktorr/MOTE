@@ -23,6 +23,7 @@
         <activity android:name=".PhoneActivity" android:exported="false"/>
         <activity android:name=".LinkActivity" android:exported="false" android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden"/>
         <activity android:name=".ScanActivity" android:exported="false"/>
+        <activity android:name=".ShareActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
         <activity android:name=".InviteActivity" android:exported="true" android:excludeFromRecents="true" android:noHistory="true">
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>

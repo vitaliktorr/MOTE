@@ -63,7 +63,9 @@ def main():
     p.add_argument('--java-home', default=os.environ.get('JAVA_HOME'))
     p.add_argument('--ndk', default=str(CACHE / 'android-ndk-r27c'))
     p.add_argument('--pin',action='store_true',help='Build a separate local-only PIN variant')
+    p.add_argument('--fork',action='store_true',help='Build MOTE Local with a separate application ID and development key')
     args = p.parse_args()
+    if args.pin and args.fork:p.error('Choose --pin or --fork')
     activation = Path(os.environ['LOCALAPPDATA'])/'MOTE/private/activation.bin'
     if args.pin and (not activation.is_file() or activation.stat().st_size!=48):
         raise SystemExit('Run python tools/setup_pin.py before building')
@@ -76,7 +78,7 @@ def main():
     java = java_home / 'bin' / 'java.exe'
     javac = java_home / 'bin' / 'javac.exe'
     platform, tools = get_sdk()
-    build = ROOT / 'build' / ('manual-pin' if args.pin else 'manual')
+    build = ROOT / 'build' / ('manual-pin' if args.pin else 'manual-fork' if args.fork else 'manual')
     build.mkdir(parents=True, exist_ok=True)
     generated = build / 'generated'
     classes = build / 'classes'
@@ -109,7 +111,13 @@ def main():
     terminal_resources = build / 'terminal-resources.zip'
     run([tools / 'aapt2.exe', 'compile', '--dir', vendor / 'terminal-view/src/main/res', '-o', terminal_resources])
     unsigned = build / 'unsigned.apk'
-    run([tools / 'aapt2.exe', 'link', '-o', unsigned, '--manifest', app / 'AndroidManifest.xml',
+    manifest=app/'AndroidManifest.xml'
+    if args.fork:
+        xml=manifest.read_text(encoding='utf-8').replace('android:label="Mobile Terminal"','android:label="MOTE Local"')
+        manifest=build/'AndroidManifest.xml'
+        manifest.write_text(xml,encoding='utf-8')
+    run([tools / 'aapt2.exe', 'link', '-o', unsigned, '--manifest', manifest,
+         *(['--rename-manifest-package','dev.mobileterminal.local'] if args.fork else []),
          '-I', android, '--java', generated, '--extra-packages', 'com.termux.view',
          '--version-code', str(CODE),
          '--version-name', VERSION, resources, terminal_resources])
@@ -130,7 +138,20 @@ def main():
             z.write(file, file.relative_to(classes).as_posix())
     run([java, '-cp', tools / 'lib' / 'd8.jar', 'com.android.tools.r8.D8', '--lib', android,
          '--min-api', '26', '--output', dex, classjar])
+    # Editable offline source tree. Only build inputs; never include build outputs or local credentials.
+    source=build/'mote-source.zip'
+    with zipfile.ZipFile(source,'w',zipfile.ZIP_DEFLATED) as tree:
+        inputs=[ROOT/name for name in ['AGENTS.md','BUILD.md','NOTICE.md','README.md','apps/index.json',
+            'tools/build.py','tools/build_runtime.py','tools/mote_version.py']]
+        for folder in (app, ROOT/'third_party'):
+            inputs.extend(f for f in folder.rglob('*') if f.is_file())
+        for f in sorted(inputs):
+            name=f.relative_to(ROOT).as_posix()
+            if f.resolve()!=f.absolute() or f.name.lower().startswith('.env') or name.lower().endswith(('activation.bin','mote-opencode.json','.key','.jks','.keystore','.apk','.pem','.p12','.pyc')):
+                raise SystemExit('Unexpected private source entry')
+            tree.write(f,name)
     with zipfile.ZipFile(unsigned, 'a', zipfile.ZIP_DEFLATED) as z:
+        z.write(source,'assets/mote-source.zip',zipfile.ZIP_STORED)
         if args.pin:z.write(activation, 'assets/activation.bin')
         else:z.writestr('assets/public-start',b'MOTE')
         z.write(ROOT/'apps/index.json','assets/apps.json')
@@ -146,12 +167,13 @@ def main():
             z.write(file, 'lib/' + file.relative_to(native).as_posix())
     aligned = build / 'aligned.apk'
     run([tools / 'zipalign.exe', '-f', '-p', '4', unsigned, aligned])
-    key = ROOT / 'local-debug.jks'
+    key = ROOT / ('fork-debug.jks' if args.fork else 'local-debug.jks')
     if not key.exists():
         run([java_home / 'bin' / 'keytool.exe', '-genkeypair', '-keystore', key, '-storepass',
              'android', '-keypass', 'android', '-alias', 'pocket-debug', '-keyalg', 'RSA',
              '-keysize', '2048', '-validity', '10000', '-dname', 'CN=Mobile Terminal Local Debug'])
     output = activation.parent/f'MOTE-{VERSION}-PIN.apk' if args.pin else ROOT/'dist'/STANDARD_APK
+    if args.fork:output=ROOT/'dist'/f'MOTE-Local-{VERSION}.apk'
     output.parent.mkdir(exist_ok=True)
     run([java, '-jar', tools / 'lib' / 'apksigner.jar', 'sign', '--ks', key, '--ks-key-alias',
          'pocket-debug', '--ks-pass', 'pass:android', '--key-pass', 'pass:android', '--out', output, aligned])

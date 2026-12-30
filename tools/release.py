@@ -2,6 +2,7 @@
 import argparse
 import getpass
 import hashlib
+import io
 import http.client
 import json
 import os
@@ -20,6 +21,10 @@ TITLE='MOTE '+VERSION+(' — бета' if BETA else ' — релиз')
 def check_public_apk(z):
     names=z.namelist()
     blocked=('activation.bin','mote-opencode.json','.key','.jks','.keystore','.p12','.pem','.apk')
+    if 'assets/mote-source.zip' in names:
+        with zipfile.ZipFile(io.BytesIO(z.read('assets/mote-source.zip'))) as tree:
+            if tree.testzip() or any(n.lower().endswith(blocked) or n.startswith('/') or '..' in n.split('/') for n in tree.namelist()):
+                raise SystemExit('Invalid embedded source tree')
     if (z.testzip() or len(names)!=len(set(names)) or any(n.lower().endswith(blocked) for n in names)
             or 'assets/public-start' not in names or z.read('assets/public-start')!=b'MOTE'):
         raise SystemExit('Not a public build')

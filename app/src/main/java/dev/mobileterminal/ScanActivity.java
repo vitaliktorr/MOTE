@@ -23,7 +23,7 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
         super.onCreate(state);p=Prefs.get(this);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE|WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         LinearLayout body=Ui.column(this);Ui.insets(body);body.setBackgroundColor(Ui.BG);
-        body.addView(Ui.text(this,p.t("Наведи камеру на QR-код ведущего","Point the camera at the host’s QR code"),18,Ui.TEXT));
+        body.addView(Ui.text(this,p.t("Наведи камеру на QR-код MOTE","Point the camera at the MOTE QR code"),18,Ui.TEXT));
         FrameLayout area=new FrameLayout(this);body.addView(area,new LinearLayout.LayoutParams(-1,0,1));
         view=new SurfaceView(this);area.addView(view,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
         view.getHolder().addCallback(this);
@@ -73,7 +73,7 @@ public final class ScanActivity extends Activity implements SurfaceHolder.Callba
                 worker.execute(()->{
                     try{
                         String text=CoopInvite.read(new PlanarYUVLuminanceSource(bytes,w,h,0,0,w,h,false));
-                        String code=CoopInvite.parse(text).code;
+                        String code=text.startsWith(ShareCard.PREFIX)?ShareCard.parse(text).code:CoopInvite.parse(text).code;
                         runOnUiThread(()->{if(camera==c){setResult(RESULT_OK,new Intent().putExtra("invite",code));finish();}});
                     }catch(com.google.zxing.ReaderException missing){view.postDelayed(()->capture(c,w,h),125);}
                     catch(Exception invalid){runOnUiThread(()->{if(camera==c){Ui.toast(this,p.t("Это не приглашение MOTE","Not a MOTE invite"));finish();}});}

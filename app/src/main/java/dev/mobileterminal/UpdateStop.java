@@ -17,7 +17,7 @@ final class UpdateStop {
     static boolean hasWork(){
         TerminalSessions terminals=TerminalSessions.INSTANCE;
         return terminals.linuxActive()||terminals.list().stream().anyMatch(TerminalSession::isRunning)
-            ||ConsoleSession.INSTANCE.busy()||RuntimePreparation.busy||LinkActivity.active;
+            ||ConsoleSession.INSTANCE.busy()||RuntimePreparation.busy||LinkActivity.active||ShareActivity.running();
     }
     static void begin(Context c,Consumer<Boolean> done){
         if(active)throw new IllegalStateException("Update in progress");
@@ -28,6 +28,7 @@ final class UpdateStop {
         long deadline=SystemClock.elapsedRealtime()+35000;
         if(RuntimePreparation.busy)RuntimePreparation.cancel(); // maintenance runs to completion
         LinkActivity.disconnectAll();
+        ShareActivity.stopAll();
         ConsoleSession.INSTANCE.stop();
         terminals.closeAll();
         c.stopService(new Intent(c,TerminalService.class));

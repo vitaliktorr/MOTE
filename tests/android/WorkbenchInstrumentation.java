@@ -146,6 +146,80 @@ public class WorkbenchInstrumentation extends Instrumentation {
             try{new HomePlan(layout,prefs,grid,names).parse(bad);throw new AssertionError("Invalid draft");}catch(IllegalArgumentException expected){checks++;}
         }
     }
+    private void sharing(Context c,File work,ExecutorService pool)throws Exception{
+        ProjectStore store=new ProjectStore(work);
+        store.importZip("Source",c.getAssets().open("mote-source.zip"));
+        check(store.read("Source","app/src/main/java/dev/mobileterminal/HomeActivity.java").contains("class HomeActivity"),"Embedded source");
+        check(store.read("Source","tools/build.py").contains("build_runtime"),"Embedded builder");
+        ProjectTile.create(store,"Example");check(ProjectTile.read(store,"Example").getString("text").equals("{battery}"),"Tile template");
+        store.write("Example","sub/note.txt","Hello MOTE!");store.write("Example",".private","hidden");
+        File data=new File(work,"offer.bin");
+        try(OutputStream out=new FileOutputStream(data)){new ShareFiles().pack(ShareFiles.source(store,"Example","",false),false,out);}
+        String ip=null;
+        for(java.net.NetworkInterface n:Collections.list(java.net.NetworkInterface.getNetworkInterfaces()))for(java.net.InetAddress a:Collections.list(n.getInetAddresses()))
+            if(a instanceof java.net.Inet4Address&&a.isSiteLocalAddress())ip=a.getHostAddress();
+        check(ip!=null,"AVD local IPv4");
+        try(ShareTransfer host=new ShareTransfer();ShareTransfer receiver=new ShareTransfer()){
+            String secret=host.listen(ip);
+            org.json.JSONObject style=new org.json.JSONObject().put("rename","Ярлык").put("color","#123456").put("shape","circle");
+            ShareCard app=ShareCard.make(secret,"app","scanner",style,0);
+            check(app.style.getString("rename").equals("Ярлык"),"Localized label");
+            ShareCard widget=ShareCard.make(secret,"widget","6:4:2",null,0);
+            check(widget.width()==4&&widget.height()==2&&widget.type()==6,"Widget size");
+            for(String bad:new String[]{widget.code+"/",app.code.replace("circle","triangle"),app.code.replace(ip,"8.8.8.8"),app.code.replace("/app/","/file/")}){
+                try{ShareCard.parse(bad);throw new AssertionError("Invalid offer");}catch(IOException ok){checks++;}
+            }
+            ShareCard card=ShareCard.make(secret,"tile","Example",null,(int)data.length());
+            com.google.zxing.common.BitMatrix qr=CoopInvite.matrix(card.code);int w=qr.getWidth();byte[] y=new byte[w*w];
+            for(int j=0;j<w;j++)for(int i=0;i<w;i++)y[j*w+i]=qr.get(i,j)?0:(byte)255;
+            String parsed=CoopInvite.read(new com.google.zxing.PlanarYUVLuminanceSource(y,w,w,0,0,w,w,false));
+            check(card.code.equals(parsed),"Share QR round trip");
+            Future<?> sent=pool.submit(()->{host.send(card,data);return null;});
+            String name=receiver.receive(ShareCard.parse(parsed),work,in->ShareFiles.unpack(work,in,card.id,false,true));sent.get(10,TimeUnit.SECONDS);
+            check(name.equals("Example - 2")&&store.read(name,"sub/note.txt").equals("Hello MOTE!"),"TLS + conflict copy");
+            check(ProjectTile.read(store,name).getInt("version")==1&&!store.resolve(name,".private").exists(),"Tile imported, hidden file skipped");
+            try{receiver.receive(card,work,in->null);throw new AssertionError("Reused offer");}catch(IOException ok){checks++;}
+        }
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        new ShareFiles().pack(ShareFiles.source(store,"Example","sub/note.txt",true),true,out);
+        String single=ShareFiles.unpack(work,new ByteArrayInputStream(out.toByteArray()),"note.txt",true,false);
+        check(store.files(single).equals(Collections.singletonList("note.txt")),"Single file only");
+        for(String bad:new String[]{"../a","abc/../b","/etc",".hidden","bad\\name","x//y","x\ny","a/.b"}){
+            try{ShareFiles.path(bad);throw new AssertionError("Invalid path");}catch(IOException ok){checks++;}
+        }
+        try{ShareFiles.unpack(work,new ByteArrayInputStream(Arrays.copyOf(out.toByteArray(),out.size()-1)),"note.txt",true,false);throw new AssertionError("Truncated");}catch(IOException ok){checks++;}
+        check(!store.project("note.txt - 2").exists(),"No partial files");
+        out.reset();new ShareFiles().packProjects(store,Arrays.asList("Example",single),null,out);
+        File dest=new File(work,"destination");TransferBundle.receive(c,dest,new ByteArrayInputStream(out.toByteArray()),"2:0");
+        check(new ProjectStore(dest).projects().size()==2,"Selected transfer");
+        try{TransferBundle.receive(c,dest,new ByteArrayInputStream(out.toByteArray()),"1:1");throw new AssertionError("Unexpected settings");}catch(IOException ok){checks++;}
+        check(new ProjectStore(dest).projects().size()==2,"Batch isolation");
+        HomeLayout layout=new HomeLayout(c.getSharedPreferences("home-test",0),Arrays.asList("linux","ai","projects","terminal"));
+        layout.fit(4,4,0xf0);layout.move("ai",15);layout.fit(4,4,0xf0);check(layout.slots.get(15).equals("ai"),"Top right cell");
+        layout.fit(4,4,0x80f0);check(layout.slots.get(1).equals("ai"),"Widget reflow");
+        layout.fit(3,3,0x1fc);check(layout.slots.get(9).equals("projects")&&layout.slots.get(10).equals("terminal"),"New page");
+        // Take the actual receive screen through consent, authenticated delivery and Home pinning.
+        SharedPreferences home=c.getSharedPreferences("HomeActivity",0);
+        String before=home.getString("order",null),styles=home.getString("styles",null);
+        Set<String> pins=home.getStringSet("pins",null);
+        int cols=home.getInt("gridColumns",0),rows=home.getInt("gridRows",0);
+        check((pins==null||!pins.contains("scanner"))&&!home.contains("focusPin"),"Clean shortcut fixture");
+        try(ShareTransfer host=new ShareTransfer()){
+            ShareCard card=ShareCard.make(host.listen(ip),"app","scanner",new org.json.JSONObject().put("rename","FixtureScanner"),0);
+            Future<?> sent=pool.submit(()->{host.send(card,null);return null;});
+            Activity screen=startActivitySync(new Intent(c,ShareActivity.class).putExtra("receive",card.code).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            waitForIdleSync();check(!sent.isDone()&&!ShareActivity.running(),"No connection without consent");
+            runOnMainSync(()->{
+                ArrayList<android.view.View> actions=new ArrayList<>();screen.getWindow().getDecorView().findViewsWithText(actions,Prefs.get(c).t("Получить","Receive"),android.view.View.FIND_VIEWS_WITH_TEXT);
+                for(android.view.View action:actions)if(action instanceof android.widget.Button){action.performClick();return;}
+                throw new AssertionError("Missing confirmation");
+            });
+            sent.get(10,TimeUnit.SECONDS);long end=SystemClock.elapsedRealtime()+6000;
+            while(SystemClock.elapsedRealtime()<end&&!home.getString("styles","").contains("FixtureScanner"))SystemClock.sleep(30);
+            check(home.getStringSet("pins",Collections.emptySet()).contains("scanner")&&home.getString("styles","").contains("FixtureScanner"),"Received styled shortcut");
+            waitForIdleSync();
+        }finally{home.edit().putStringSet("pins",pins).putString("order",before).putString("styles",styles).putInt("gridColumns",cols).putInt("gridRows",rows).remove("focusPin").commit();}
+    }
     private void widgetGrid(Context c){
         Activity screen=startActivitySync(new Intent(c,SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         SharedPreferences saved=c.getSharedPreferences("home-widgets",0);
@@ -255,6 +329,7 @@ public class WorkbenchInstrumentation extends Instrumentation {
         Node host=new Node(),a=new Node(),b=new Node();ExecutorService pool=Executors.newCachedThreadPool();
         try{
             check(Build.HARDWARE.startsWith("ranchu"),"AVD");
+            if("share".equals(stage)){sharing(c,work,pool);result.putString("stream","PASS: QR, TLS, source, projects and Home "+checks);return;}
             if("grid".equals(stage)){widgetGrid(c);result.putString("stream","PASS: widget grid "+checks);return;}
             if("shutdown".equals(stage)){stopForUpdate(c);result.putString("stream","PASS: update shutdown "+checks);return;}
             if("alerts".equals(stage)){alerts(c);result.putString("stream","PASS: fonts and notifications "+checks);return;}

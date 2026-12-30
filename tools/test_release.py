@@ -28,7 +28,7 @@ class ReleaseTest(unittest.TestCase):
         repo = 'vitaliktorr/MOTE'
         meta = dict(id=1, private=False, full_name=repo, default_branch='main', permissions=dict(push=True))
         sha = 'a' * 40
-        asset = dict(name='MOTE-9.apk', digest='sha256:' + 'b' * 64, size=42)
+        asset = dict(name='MOTE-10.apk', digest='sha256:' + 'b' * 64, size=42)
         for beta in (True, False):
             with self.subTest(beta=beta), patch.object(release, 'BETA', beta):
                 draft = dict(id=9, draft=True, prerelease=beta, name=release.TITLE, tag_name='v'+release.VERSION,
@@ -44,6 +44,16 @@ class ReleaseTest(unittest.TestCase):
                 self.assertIn('--draft', create)
                 self.assertEqual('--prerelease' in create, beta)
                 self.assertIn('make_latest=' + str(not beta).lower(), publish)
+
+    def test_nested_source(self):
+        with io.BytesIO() as data, io.BytesIO() as source:
+            with zipfile.ZipFile(source,'w') as z:
+                z.writestr('nested/local.jks',b'fixture')
+            with zipfile.ZipFile(data,'w') as z:
+                z.writestr('assets/public-start',b'MOTE')
+                z.writestr('assets/mote-source.zip',source.getvalue())
+            with zipfile.ZipFile(data) as z, self.assertRaises(SystemExit):
+                release.check_public_apk(z)
 
 
 if __name__ == '__main__':

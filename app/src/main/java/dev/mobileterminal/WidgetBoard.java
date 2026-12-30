@@ -9,7 +9,7 @@ import android.widget.*;
 import org.json.JSONArray;
 import java.util.*;
 
-/** Same columns as pinned apps. Cell zero sits just above the first shortcut, rows grow upward. */
+/** Cell zero is the bottom left corner of the common Home grid. */
 final class WidgetBoard extends ViewGroup {
     static final int CLOCK=0,RAM=1,BATTERY=2,DISK=3,TEMP=4,COOP=5,MONITOR=6;
     private static final String SPLIT_DEFAULT="[[0,0,2,1],[1,4,1,1],[2,5,1,1]]";
@@ -37,17 +37,21 @@ final class WidgetBoard extends ViewGroup {
         }
     }
     private int cells(){return columns*rows;}
+    int rowCount(){return rows;}
+    long occupied(){long used=0;for(Item i:items)used|=i.mask(i.cell);return used;}
+    private long shortcuts(){return activity instanceof HomeActivity?((HomeActivity)activity).visibleShortcuts():0;}
     WidgetBoard(Activity a,Prefs p,int glass,int columns){
         super(a);activity=a;prefs=p;this.glass=glass;this.columns=columns;saved=a.getSharedPreferences("home-widgets",0);
-        names=new String[]{p.t("Часы","Clock"),p.t("ОЗУ свободно","RAM free"),p.t("Заряд","Battery"),p.t("Место на диске","Free space"),p.t("Темп. батареи","Battery temp"),"Co-op",p.t("Монитор ресурсов","Resource monitor")};
+        names=names(p);
         setWillNotDraw(false);guide.setStyle(Paint.Style.STROKE);guide.setStrokeWidth(dp(2));
         setOnLongClickListener(v->{manage();return true;});
     }
+    static String[] names(Prefs p){return new String[]{p.t("Часы","Clock"),p.t("ОЗУ свободно","RAM free"),p.t("Заряд","Battery"),p.t("Место на диске","Free space"),p.t("Темп. батареи","Battery temp"),"Co-op",p.t("Монитор ресурсов","Resource monitor")};}
     private int dp(int n){return Ui.dp(activity,n);}
     private void defaults(){
         items.clear();rows=measuredRows;
         items.add(new Item(CLOCK,(rows-1)*columns,2,1));
-        items.add(new Item(MONITOR,0,columns,1));
+        items.add(new Item(MONITOR,activity instanceof HomeActivity?columns:0,columns,1));
     }
     private void load(){
         rows=measuredRows;items.clear();Set<Integer> kinds=new HashSet<>();
@@ -66,6 +70,7 @@ final class WidgetBoard extends ViewGroup {
                 int width=w==cols?columns:legacy?columns/2:Math.min(w,columns);
                 int x=pos%cols+w==cols?columns-width:Math.min(pos%cols,columns-width);
                 if(y+h==oldRows)y=rows-h;
+                else if(activity instanceof HomeActivity&&!saved.getBoolean("sharedGrid",false))y++;
                 items.add(new Item(type,Math.min(y,rows-h)*columns+x,width,h));
             }
             // Reflow for a shorter window without overwriting the saved arrangement.
@@ -77,8 +82,8 @@ final class WidgetBoard extends ViewGroup {
         return layout;
     }
     private void save(){
-        saved.edit().putString("grid",snapshot().toString()).apply();rebuild(false);
-        if(activity instanceof HomeActivity)((HomeActivity)activity).publishHome();
+        saved.edit().putString("grid",snapshot().toString()).putBoolean("sharedGrid",true).apply();rebuild(false);
+        if(activity instanceof HomeActivity)((HomeActivity)activity).gridChanged();
     }
     private HomeMeter meter(int type){
         int[] icons={0,R.drawable.ic_memory,R.drawable.ic_battery_saver,R.drawable.ic_folder,R.drawable.ic_monitor_heart,R.drawable.ic_link};
@@ -139,7 +144,7 @@ final class WidgetBoard extends ViewGroup {
     }
     @Override protected void onMeasure(int width,int height){
         setMeasuredDimension(MeasureSpec.getSize(width),MeasureSpec.getSize(height));
-        int count=Math.max(3,Math.min(10,Math.round(getMeasuredHeight()/(float)dp(76))));
+        int count=Math.max(3,Math.min(10,Math.round(getMeasuredHeight()/(float)dp(activity instanceof HomeActivity?88:76))));
         if(measuredRows!=count){cancelMove();measuredRows=count;load();rebuild(true);}
         for(Item i:items){Rect r=bounds(i.cell,i.w,i.h);i.view.measure(MeasureSpec.makeMeasureSpec(r.width(),MeasureSpec.EXACTLY),MeasureSpec.makeMeasureSpec(r.height(),MeasureSpec.EXACTLY));}
     }
@@ -182,7 +187,7 @@ final class WidgetBoard extends ViewGroup {
     private boolean placeOthers(Item fixed,long occupied,int previous){
         List<Item> rest=new ArrayList<>(items);rest.remove(fixed);int area=Long.bitCount(occupied);
         for(Item item:rest)area+=item.w*item.h;
-        if(area>cells())return false;
+        if(area>cells()||(activity instanceof HomeActivity&&area==cells()))return false;
         rest.sort((a,b)->b.w*b.h-a.w*a.h);attempts=2048;
         return fit(rest,0,occupied,previous);
     }
@@ -229,13 +234,28 @@ final class WidgetBoard extends ViewGroup {
             if(replace!=null&&replace.w>=width){replace.type=type;save();return;}
             Item item=new Item(type,replace==null?0:replace.cell,width,1);
             if(replace!=null)items.remove(replace);
-            long used=0;for(Item i:items)used|=i.mask(i.cell);
+            long used=occupied()|shortcuts();
             for(int at=0;at<cells();at++){
                 long mask=item.mask(at);if(mask!=0&&(mask&used)==0){item.cell=at;items.add(item);save();return;}
             }
             if(placeOthers(item,item.mask(0),-1)){item.cell=0;items.add(item);save();return;}
             if(replace!=null)items.add(replace);full();
         }).show();
+    }
+    boolean receive(int type,int width,int height){
+        if(type<0||type>=names.length||width<1||width>6||height<1||height>2||(type==MONITOR&&width<2))return false;
+        width=Math.min(width,columns);
+        Item old=null;long used=0;
+        for(Item i:items)if(i.type==type)old=i;else used|=i.mask(i.cell);
+        if(Long.bitCount(used)+width*height>=cells())return false;
+        Item item=new Item(type,0,width,height);
+        for(int cell=-1;cell<cells()*2;cell++){
+            int at=cell<0?(old==null?0:old.cell):cell%cells();long mask=item.mask(at);
+            if(cell<cells()&&(mask&shortcuts())!=0)continue;
+            if(mask==0||(used&mask)!=0)continue;
+            item.cell=at;if(old!=null)items.remove(old);items.add(item);save();return true;
+        }
+        return false;
     }
     private void edit(Item item){
         LinearLayout sizes=Ui.column(activity);
@@ -252,6 +272,9 @@ final class WidgetBoard extends ViewGroup {
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(b,lp);
             }
         }
+        sizes.addView(Ui.button(activity,prefs.t("Поделиться","Share"),()->{
+            dialog.dismiss();ShareActivity.send(activity,"widget",item.type+":"+item.w+":"+item.h,null);
+        }));
         dialog.show();
     }
 }

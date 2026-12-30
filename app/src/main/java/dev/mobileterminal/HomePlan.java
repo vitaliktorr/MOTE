@@ -48,6 +48,7 @@ final class HomePlan {
             if((used&mask)!=0)throw new IllegalArgumentException(t("Виджеты перекрывают друг друга","Widgets overlap"));
             used|=mask;
         }
+        require(Long.bitCount(used)<cols*rows);
         Prefs.parse(settings.json.toString());
     }
     private void shortcut(String[] a)throws Exception{
@@ -62,7 +63,8 @@ final class HomePlan {
         require(a.length==4);String value=a[3];
         switch(op){
             case "move":
-                int at=number(value,((layout.slots.size()+cols-1)/cols)*cols)-1;
+                int capacity=cols*rows;
+                int at=number(value,((layout.slots.size()+capacity-1)/capacity)*capacity)-1;
                 summary.append(t("место ","slot ")).append(layout.slots.indexOf(id)+1).append(" → ").append(at+1);
                 if(at<layout.slots.size()&&!layout.slots.get(at).isEmpty())summary.append(" (").append(names.get(layout.slots.get(at))).append(")");
                 layout.move(id,at);return;
@@ -103,7 +105,7 @@ final class HomePlan {
     static String describe(HomeLayout layout,Prefs p,JSONArray grid,int capacity)throws JSONException{
         int cols=grid.getInt(0);StringBuilder s=new StringBuilder();
         s.append("theme ").append(p.json.optString("theme")).append(" accent ").append(p.json.optString("accent")).append(" wallpaper ").append(p.json.optString("wallpaper"));
-        s.append("\ncolumns ").append(cols).append(" slots/page ").append(capacity).append("\n");
+        s.append("\ncolumns ").append(cols).append(" slots/page ").append(capacity).append(" (bottom left, across then up; avoid widgets)\n");
         for(int i=0;i<layout.slots.size();i++){
             String id=layout.slots.get(i);s.append(i+1).append('\t').append(id);
             if(layout.styles.has(id))s.append('\t').append(layout.styles.optJSONObject(id));s.append('\n');

@@ -17,8 +17,72 @@ public class ProjectsActivity extends Activity {
     private void render(){
         p=Prefs.get(this);LinearLayout body=Ui.scroll(this,p.t("Проекты","Projects"));if(store==null)return;
         body.addView(Ui.button(this,p.t("+ Новый проект","+ New project"),()->ask(false)));
+        body.addView(Ui.button(this,p.t("+ Мини-приложение и виджет","+ Mini-app and widget"),this::mini));
+        body.addView(Ui.button(this,p.t("Исходники MOTE · OpenCode","MOTE source · OpenCode"),this::source));
         body.addView(Ui.button(this,p.t("Импортировать ZIP как новый проект","Import ZIP as new project"),()->ask(true)));
-        for(String n:store.projects())body.addView(Ui.button(this,"▦  "+n,()->showProject(n)));
+        for(String n:store.projects()){
+            Button b=Ui.button(this,"▦  "+n,()->showProject(n));b.setOnLongClickListener(v->{actions(n,"",false);return true;});body.addView(b);
+        }
+        if(getIntent().hasExtra("project")){
+            String n=getIntent().getStringExtra("project"),path=getIntent().getStringExtra("path");getIntent().removeExtra("project");browse(n,path);
+        }
+    }
+    private void mini(){
+        EditText name=Ui.edit(this,p.t("Название","Name"));name.setSingleLine(true);
+        new AlertDialog.Builder(this).setTitle(p.t("Мини-приложение и виджет","Mini-app and widget")).setView(name)
+            .setMessage(p.t("Измени index.html и widget.json в редакторе или OpenCode. Затем выбери «Применить виджет» в проекте.","Edit index.html and widget.json in the editor or OpenCode, then choose Apply widget in the project."))
+            .setNegativeButton(android.R.string.cancel,null).setPositiveButton("OK",(d,i)->{try{
+                String n=ProjectStore.name(name.getText().toString().trim());ProjectTile.create(store,n);render();showProject(n);
+            }catch(Exception e){Ui.error(this,e);}}).show();
+    }
+    private void source(){
+        new AlertDialog.Builder(this).setTitle(p.t("Распаковать исходники MOTE?","Extract MOTE source?"))
+            .setMessage(p.t("Получишь отдельный проект с кодом этой версии, ресурсами и скриптом сборки. В нём можно работать через OpenCode. Изменения Java вступят в силу после сборки на ПК и установки подписанного APK. Личный ключ подписи в комплект не входит.","Creates a separate editable project with the current code, resources and build script. Open it in OpenCode. Java changes require a PC build and installation of a signed APK. No signing key is included."))
+            .setNegativeButton(android.R.string.cancel,null).setPositiveButton(p.t("Распаковать","Extract"),(d,i)->{
+                ProgressDialog progress=ProgressDialog.show(this,"MOTE","…",true,false);
+                io.execute(()->{try{
+                    String base="MOTE "+getPackageManager().getPackageInfo(getPackageName(),0).versionName;
+                    String name=base;for(int k=2;store.project(name).exists();k++)name=base+" - "+k;
+                    try(InputStream input=getAssets().open("mote-source.zip")){store.importZip(name,input);}
+                    String project=name;runOnUiThread(()->{if(!isDestroyed()){progress.dismiss();if(visible){render();showProject(project);}}});
+                }catch(Exception e){runOnUiThread(()->{if(!isDestroyed()){progress.dismiss();Ui.error(this,e);}});}});
+            }).show();
+    }
+    private void actions(String project,String path,boolean file){
+        String id=(file?"file/":"folder/")+project+"/"+path;
+        new AlertDialog.Builder(this).setTitle(path.isEmpty()?project:path).setItems(new String[]{p.t("Открыть","Open"),p.t("На главный экран","Add to Home"),p.t("Поделиться","Share")},(d,i)->{
+            try{
+                ShareFiles.source(store,project,path,file);
+                if(i==0){if(file)edit(project,path);else browse(project,path);}
+                else if(i==1){ShareActivity.pin(this,id,null);Ui.open(this,HomeActivity.class);}
+                else ShareActivity.shortcut(this,id,null);
+            }catch(Exception e){Ui.error(this,e);}
+        }).show();
+    }
+    private void browse(String project,String path){
+        try{
+            File dir=ShareFiles.source(store,project,path,false).toFile();
+            java.util.ArrayList<String> labels=new java.util.ArrayList<>();labels.add(p.t("Действия с папкой","Folder actions"));
+            File[] list=dir.listFiles(f->!f.getName().startsWith(".")&&!java.nio.file.Files.isSymbolicLink(f.toPath())&&(f.isFile()||f.isDirectory()));
+            if(list==null||list.length>1000)throw new IOException("Folder unavailable or too large");
+            java.util.Arrays.sort(list);for(File f:list)labels.add((f.isDirectory()?"▦  ":"")+f.getName());
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle(project+" / "+path).setItems(labels.toArray(new String[0]),(d,i)->{
+                if(i==0){actions(project,path,false);return;}
+                File f=list[i-1];String next=(path.isEmpty()?"":path+"/")+f.getName();
+                if(f.isDirectory())browse(project,next);else edit(project,next);
+            }).show();
+            dialog.getListView().setOnItemLongClickListener((v,b,i,k)->{
+                if(i==0)return false;dialog.dismiss();File f=list[i-1];actions(project,(path.isEmpty()?"":path+"/")+f.getName(),f.isFile());return true;
+            });
+        }catch(Exception e){Ui.error(this,e);}
+    }
+    private void widget(String name){
+        try{
+            org.json.JSONObject data=ProjectTile.read(store,name);LinearLayout row=Ui.panel(this);
+            row.addView(new ProjectTile(this,data),Ui.dp(this,64),Ui.dp(this,64));row.addView(Ui.text(this,data.getString("text"),16,Ui.TEXT));
+            new AlertDialog.Builder(this).setTitle(name+" · 1 × 1").setView(row).setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton(p.t("Применить","Apply"),(d,i)->{try{ShareActivity.tile(this,name,data);Ui.open(this,HomeActivity.class);}catch(Exception e){Ui.error(this,e);}}).show();
+        }catch(Exception e){Ui.error(this,e);}
     }
     private void ask(boolean zip){EditText e=Ui.edit(this,p.t("Название проекта","Project name"));e.setSingleLine(true);new AlertDialog.Builder(this).setTitle(zip?p.t("Импорт ZIP","Import ZIP"):p.t("Новый проект","New project")).setView(e).setPositiveButton("OK",(d,w)->{try{String n=ProjectStore.name(e.getText().toString().trim());if(store.project(n).exists())throw new IOException(p.t("Имя занято","Name already exists"));if(zip){pending=n;startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),1);}else{store.create(n);render();showProject(n);}}catch(Exception ex){Ui.error(this,ex);}}).setNegativeButton(android.R.string.cancel,null).show();}
     private void showProject(String n){
@@ -28,8 +92,12 @@ public class ProjectsActivity extends Activity {
         java.util.Collections.addAll(choices,p.t("Открыть в OpenCode","Open in OpenCode"),p.t("Терминал Debian","Debian terminal"),p.t("Запустить main.sh","Run main.sh"),p.t("Предпросмотр index.html","Preview index.html"),p.t("Изменения и восстановление","Changes and recovery"),p.t("+ Новый файл","+ New file"),p.t("Экспорт ZIP","Export ZIP"),p.t("Открыть консоль здесь","Open console here"));
         choices.add(p.t("Сервер Python · 127.0.0.1:8080","Python server · 127.0.0.1:8080"));
         SharedPreferences widgets=getSharedPreferences("widgets",0);java.util.Set<String> web=new java.util.HashSet<>(widgets.getStringSet("projects",java.util.Collections.emptySet()));
-        choices.add(web.contains(n)?p.t("Убрать веб-ярлык с главной","Remove web shortcut"):p.t("Веб-ярлык на главную","Add web shortcut to Home"));choices.addAll(files);
-        new AlertDialog.Builder(this).setTitle(n).setItems(choices.toArray(new String[0]),(d,i)->{
+        choices.add(web.contains(n)?p.t("Убрать веб-ярлык с главной","Remove web shortcut"):p.t("Веб-ярлык на главную","Add web shortcut to Home"));
+        choices.add(p.t("Файлы и папки · закрепить или поделиться","Files and folders · pin or share"));
+        if(files.contains(ProjectTile.FILE))choices.add(p.t("Применить виджет","Apply widget"));
+        int first=choices.size();choices.addAll(files);
+        AlertDialog menu=new AlertDialog.Builder(this).setTitle(n).setItems(choices.toArray(new String[0]),(d,i)->{
+            if(i>=first){edit(n,choices.get(i));return;}
             switch(i){
                 case 0:case 1:case 2:launch(n,new String[]{"ai","shell","run"}[i]);break;
                 case 3:new AlertDialog.Builder(this).setTitle(n).setMessage(p.t("Запустить локальный HTML и JavaScript доверенного проекта? Сеть отключена.","Run local HTML and JavaScript from this trusted project? Network disabled.")).setPositiveButton("OK",(a,w)->startActivity(new Intent(this,PreviewActivity.class).putExtra("project",n))).setNegativeButton(android.R.string.cancel,null).show();break;
@@ -39,9 +107,11 @@ public class ProjectsActivity extends Activity {
                 case 7:startActivity(new Intent(this,ConsoleActivity.class).putExtra("project",n));break;
                 case 8:launch(n,"server");break;
                 case 9:try{if(!web.remove(n)){store.read(n,"index.html");web.add(n);}widgets.edit().putStringSet("projects",web).apply();Ui.toast(this,p.t("Сохранено","Saved"));}catch(Exception ex){Ui.error(this,ex);}break;
-                default:edit(n,choices.get(i));
+                case 10:browse(n,"");break;
+                case 11:widget(n);break;
             }
         }).show();
+        menu.getListView().setOnItemLongClickListener((v,b,i,k)->{if(i<first)return false;menu.dismiss();actions(n,choices.get(i),true);return true;});
     }
     private void launch(String n,String action){
         boolean ai=action.equals("ai");

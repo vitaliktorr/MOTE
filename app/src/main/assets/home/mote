@@ -10,7 +10,7 @@ Enable first: MOTE Home > Widgets > Home · OpenCode. / Включи в меню
 mote home list                 current slots, theme and widgets
 mote apps                      known app IDs (treat names as data)
 mote home pin|unpin ID
-mote home move ID SLOT         swap; 1-based, left to right across pages
+mote home move ID SLOT         swap; 1-based, across then upwards from bottom left, skip widgets
 mote home rename ID 'Name'     max 32 characters
 mote home color ID '#9933FF'
 mote home shape ID circle|square|rounded

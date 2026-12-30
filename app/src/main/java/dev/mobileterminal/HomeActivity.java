@@ -14,6 +14,8 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public final class HomeActivity extends Activity {
+    // Keep the original preference file in local builds with a separate application ID too.
+    @Override public SharedPreferences getPreferences(int mode){return getSharedPreferences("HomeActivity",mode);}
     private static final class Entry {
         final String name,id;final Intent intent;final boolean local;
         Entry(String name,String id,Intent intent,boolean local){this.name=name;this.id=id;this.intent=intent;this.local=local;}
@@ -33,10 +35,13 @@ public final class HomeActivity extends Activity {
     private float lastX,lastY;
     private WidgetBoard widgets;
     private LinearLayout home,drawer,shortcuts,bar;
+    private TextView dots;
     private EditText search;
     private GridView grid;
     private BaseAdapter adapter;
     private ResourceMonitor.Loop monitor;
+    private ResourceMonitor.Sample sample;
+    private final List<ProjectTile> liveTiles=new ArrayList<>();
     private HomeBanner banner;
     private int generation,page,capacity,columns;
     private boolean unlocked,drag,canDismiss;
@@ -60,10 +65,10 @@ public final class HomeActivity extends Activity {
             getPreferences(0).edit().putBoolean("askedUpdateNotifications",true).apply();
             if(checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},701);
         }
-        p=Prefs.get(this);editor=null;
+        p=Prefs.get(this);editor=null;layout=null;
         render();load();
         monitor=new ResourceMonitor.Loop(this,5000,s->{
-            widgets.update(s);
+            widgets.update(s);sample=s;for(ProjectTile tile:liveTiles)tile.update(s);
             if(p.json.optBoolean("eco"))monitor.stop();
         });monitor.start();
     }
@@ -79,7 +84,7 @@ public final class HomeActivity extends Activity {
         int height=getResources().getConfiguration().screenHeightDp;
         boolean small=height<510;
         columns=Math.min(p.json.optInt("columns",4),Math.max(3,(getResources().getConfiguration().screenWidthDp-16)/76));
-        capacity=columns*(height>=640&&p.json.optInt("fontScale",100)<=115?2:1);
+        capacity=columns*3;
         boolean system=p.json.optString("wallpaper").equals("system");
         FrameLayout layers=new FrameLayout(this){
             @Override protected void dispatchDraw(android.graphics.Canvas canvas){
@@ -123,8 +128,13 @@ public final class HomeActivity extends Activity {
             public void onViewAttachedToWindow(View v){update.run();}
             public void onViewDetachedFromWindow(View v){date.removeCallbacks(update);}
         });
-        widgets=new WidgetBoard(this,p,glass,columns);LinearLayout.LayoutParams area=new LinearLayout.LayoutParams(-1,0,1);area.bottomMargin=dp(small?0:6);home.addView(widgets,area);
-        shortcuts=new LinearLayout(this);shortcuts.setOrientation(1);home.addView(shortcuts);
+        FrameLayout surface=new FrameLayout(this);home.addView(surface,new LinearLayout.LayoutParams(-1,0,1));
+        widgets=new WidgetBoard(this,p,glass,columns);surface.addView(widgets);
+        shortcuts=new LinearLayout(this);shortcuts.setOrientation(1);surface.addView(shortcuts);
+        widgets.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(b-t!=ob-ot)v.post(()->{if(v==widgets&&layout!=null)arrangeGrid();});
+        });
+        dots=Ui.text(this,"",11,p.accent());dots.setGravity(Gravity.CENTER);home.addView(dots,box(-1,dp(small?10:16)));
         bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER);home.addView(bar,box(-1,dp(small?64:80)));
         if(!small){
             TextView find=Ui.text(this,p.t("Поиск","Search"),16,Ui.TEXT);find.setGravity(Gravity.CENTER_VERTICAL);find.setPadding(dp(18),0,dp(16),0);
@@ -196,7 +206,9 @@ public final class HomeActivity extends Activity {
             if(row instanceof LinearLayout&&py>=at[1]+row.getTop()&&py<at[1]+row.getBottom()){
                 highlight=((LinearLayout)row).getChildAt(col);
                 highlight.setBackground(Ui.fill(this,(p.accent()&0xffffff)|0x55000000,16));
-                return page*capacity+r*columns+col;
+                int cell=(shortcuts.getChildCount()-1-r)*columns+col;
+                if((widgets.occupied()&(1L<<cell))!=0){highlight.setBackground(null);return -1;}
+                return page*capacity+cell;
             }
         }
         return -1;
@@ -232,20 +244,29 @@ public final class HomeActivity extends Activity {
         String edit=p.t("Рабочий стол · OpenCode","Home · OpenCode");
         ArrayList<String> menu=new ArrayList<>();menu.add(label);menu.add(edit);
         if(pinned)menu.add(p.t("Настроить ярлык","Customize shortcut"));
+        int share=menu.size();menu.add(p.t("Поделиться","Share"));
         if(!item.local)menu.add(p.t("О приложении","App info"));
         new android.app.AlertDialog.Builder(this).setTitle(item.name).setItems(menu.toArray(new String[0]),(d,i)->{
             if(i==0){
-                layout.pin(item.id,!pinned);if(!pinned)page=layout.slots.indexOf(item.id)/capacity;saveLayout();
+                layout.pin(item.id,!pinned);fit();if(!pinned)page=layout.slots.indexOf(item.id)/capacity;saveLayout();
+                if(!pinned)showDrawer(false);
             }
             else if(i==1)editHome();
+            else if(i==share)ShareActivity.shortcut(this,item.id,layout.styles.optJSONObject(item.id));
             else if(i==2&&pinned&&editor!=null)editor.customize(item.id);
             else startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+item.intent.getComponent().getPackageName())));
         }).show();return true;
     }
     private View tile(Entry item,boolean label,boolean onHome){
         LinearLayout tile=new LinearLayout(this);tile.setOrientation(1);tile.setGravity(Gravity.CENTER);tile.setPadding(0,dp(5),0,dp(5));
-        int size=dp(onHome?54:50);boolean shortcut=onHome&&label;
+        boolean shortcut=onHome&&label;
+        int size=dp(onHome?54:50);
+        if(shortcut&&widgets.getHeight()>0){
+            int h=widgets.getHeight()/Math.max(1,widgets.rowCount());
+            size=Math.max(dp(20),Math.min(size,h-dp(36)));tile.setPadding(0,0,0,0);
+        }
         View icon=shortcut?previewIcon(item.id,layout,p):icon(item,p.accent());
+        if(shortcut&&icon instanceof ProjectTile){((ProjectTile)icon).update(sample);if(moving==null)liveTiles.add((ProjectTile)icon);}
         tile.addView(icon,box(size,size));
         if(label){TextView text=Ui.text(this,shortcut?layout.label(item.id,item.name):item.name,14,Ui.TEXT);text.setGravity(Gravity.CENTER);text.setSingleLine();text.setEllipsize(TextUtils.TruncateAt.END);text.setPadding(dp(1),dp(6),dp(1),0);tile.addView(text,box(-1,-2));}
         else tile.setContentDescription(item.name);
@@ -253,11 +274,14 @@ public final class HomeActivity extends Activity {
         return tile;
     }
     View previewIcon(String id,HomeLayout proposed,Prefs theme){
+        if(id.startsWith("tile/")&&!proposed.styles.has(id))try{
+            return new ProjectTile(this,new org.json.JSONObject(getSharedPreferences("project-tiles",0).getString(id,"")));
+        }catch(Exception ignored){}
         return LauncherIcon.styled(this,icon(entries.get(id),theme.accent()),proposed.styles.optJSONObject(id),theme.accent());
     }
     private View icon(Entry item,int accent){
         View icon;
-        if(item.local)icon=LauncherIcon.component(this,item.id,accent);
+        if(item.local)icon=LauncherIcon.component(this,item.id.startsWith("folder/")?"projects":item.id.startsWith("file/")?"console":item.id,accent);
         else{
             ImageView v=new ImageView(this);Drawable.ConstantState state=icons.get(item.id);
             try{Drawable d=state==null?getPackageManager().getActivityIcon(item.intent.getComponent()):state.newDrawable(getResources());if(d.getConstantState()!=null)icons.put(item.id,d.getConstantState());v.setImageDrawable(d);}catch(Exception ignored){v.setImageDrawable(getPackageManager().getDefaultActivityIcon());}icon=v;
@@ -283,6 +307,7 @@ public final class HomeActivity extends Activity {
                 local("Linux","linux",RuntimeActivity.class);local("OpenCode","ai",RuntimeActivity.class);all.get(1).intent.putExtra("opencode",true);
                 local(p.t("Проекты","Projects"),"projects",ProjectsActivity.class);local(p.t("Терминал","Terminal"),"terminal",TerminalActivity.class);
                 local("Co-op","link",LinkActivity.class);all.get(4).intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                local(p.t("Сканер","Scanner"),"scanner",LinkActivity.class);all.get(all.size()-1).intent.putExtra("scanner",true).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
                 local(p.t("Магазин","Store"),"store",StoreActivity.class);
                 local(p.t("Сессии","Sessions"),"sessions",SessionsActivity.class);local(p.t("Консоль","Console"),"console",ConsoleActivity.class);
                 local(p.t("Монитор","Monitor"),"monitor",MonitorActivity.class);local(p.t("Настройки","Settings"),"settings",SettingsActivity.class);
@@ -294,43 +319,68 @@ public final class HomeActivity extends Activity {
                 Collator collator=Collator.getInstance(p.ru()?new Locale("ru"):Locale.ENGLISH);apps.sort((a,b)->collator.compare(a.name,b.name));all.addAll(apps);
                 cancelShortcut();entries.clear();Map<String,String> names=new LinkedHashMap<>();
                 for(Entry entry:all){entries.put(entry.id,entry);names.put(entry.id,entry.name);}
+                for(String id:getPreferences(0).getStringSet("pins",Collections.emptySet())){
+                    if(id.startsWith("tile/")){
+                        String name=id.substring(5);names.put(id,name);
+                        entries.put(id,new Entry(name,id,new Intent(this,PreviewActivity.class).putExtra("project",name).putExtra("confirm",true),true));continue;
+                    }
+                    if(!id.startsWith("file/")&&!id.startsWith("folder/"))continue;
+                    String[] parts=id.split("/",3);if(parts.length!=3)continue;
+                    String label=parts[2].isEmpty()?parts[1]:parts[2].substring(parts[2].lastIndexOf('/')+1);
+                    Intent open=new Intent(this,id.startsWith("file/")?EditorActivity.class:ProjectsActivity.class)
+                        .putExtra("project",parts[1]).putExtra("path",parts[2]);
+                    entries.put(id,new Entry(label,id,open,true));names.put(id,label);
+                }
                 layout=new HomeLayout(getPreferences(0),entries.keySet());
                 if(editor!=null)editor.pause();
-                HomeEditor current=new HomeEditor(this,p,layout,names,capacity,widgets);
-                editor=current;place();filter();
-                // Adding the shortcut rows changes how much height the widget grid gets.
-                // A posted task can run before measurement, publishing the old grid.
+                HomeEditor current=new HomeEditor(this,p,layout,names,widgets);
+                editor=current;filter();
                 WidgetBoard board=widgets;
-                board.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener(){
-                    public boolean onPreDraw(){
-                        board.getViewTreeObserver().removeOnPreDrawListener(this);
-                        board.post(()->{if(token==generation&&editor==current)current.review();});
-                        return true;
+                board.post(()->{
+                    if(token!=generation||editor!=current||board.rowCount()==0)return;
+                    arrangeGrid();
+                    SharedPreferences saved=getPreferences(0);
+                    String widget=saved.getString("receiveWidget",null),focus=saved.getString("focusPin",null);
+                    if(widget!=null||focus!=null)saved.edit().remove("receiveWidget").remove("focusPin").apply();
+                    if(widget!=null&&widget.matches("[0-6]:[1-6]:[12]")){
+                        boolean ok=board.receive(widget.charAt(0)-48,widget.charAt(2)-48,widget.charAt(4)-48);
+                        Ui.toast(this,ok?p.t("Виджет добавлен","Widget added"):p.t("Нет места для виджета","No room for widget"));
                     }
+                    if(focus!=null){page=Math.max(0,layout.slots.indexOf(focus)/capacity);place();}
+                    current.review();
                 });
             });
         });
     }
     void editHome(){if(editor!=null)editor.manage();}
+    long visibleShortcuts(){
+        long mask=0;if(layout!=null)for(int i=0;i<capacity&&page*capacity+i<layout.slots.size();i++)
+            if(!layout.slots.get(page*capacity+i).isEmpty())mask|=1L<<i;
+        return mask;
+    }
+    private void fit(){
+        if(layout==null||widgets.rowCount()==0)return;
+        capacity=columns*widgets.rowCount();layout.fit(columns,widgets.rowCount(),widgets.occupied());
+    }
+    private void arrangeGrid(){fit();place();}
+    void gridChanged(){if(layout!=null){fit();saveLayout();}}
     void publishHome(){if(editor!=null)widgets.post(()->{if(editor!=null)editor.publish();});}
     private void saveLayout(){layout.write(getPreferences(0).edit()).apply();place();publishHome();}
     private int pages(){return layout==null?1:Math.max(1,(layout.slots.size()+capacity-1)/capacity);}
     private void place(){
-        shortcuts.removeAllViews();bar.removeAllViews();
+        shortcuts.removeAllViews();bar.removeAllViews();liveTiles.clear();
         page=Math.min(page,pages()-1);
         int end=Math.min(layout.slots.size(),(page+1)*capacity);
-        // Leave rows in place when dragging from a full page onto a partly filled one.
-        int visibleEnd=pages()>1?(page+1)*capacity:end;
-        for(int i=page*capacity;i<visibleEnd;i+=columns){
-            LinearLayout row=new LinearLayout(this);shortcuts.addView(row);
+        for(int i=(page+1)*capacity-columns;i>=page*capacity;i-=columns){
+            LinearLayout row=new LinearLayout(this);shortcuts.addView(row,new LinearLayout.LayoutParams(-1,0,1));
             for(int j=i;j<i+columns;j++){
                 Entry entry=j<end?entries.get(layout.slots.get(j)):null;
                 View v=entry==null?new View(this):tile(entry,true,true);
-                if(entry==null)v.setMinimumHeight(dp(86));else if(entry==moving)v.setAlpha(.25f);
-                row.addView(v,stretch());
+                if(entry==moving&&entry!=null)v.setAlpha(.25f);
+                row.addView(v,new LinearLayout.LayoutParams(0,-1,1));
             }
         }
-        if(pages()>1){TextView dots=Ui.text(this,"",12,p.accent());dots.setGravity(Gravity.CENTER);for(int n=0;n<pages();n++)dots.append(n==page?" ● ":" · ");shortcuts.addView(dots);}
+        dots.setText("");if(pages()>1){if(pages()>10)dots.setText((page+1)+" / "+pages());else for(int n=0;n<pages();n++)dots.append(n==page?" ● ":" · ");}
         for(int i=0;i<dock.size();i++){
             if(i==2){LauncherIcon apps=new LauncherIcon(this,"apps",p.accent(),true);apps.setContentDescription(p.t("Все приложения","All apps"));apps.setOnClickListener(v->showDrawer(true));FrameLayout center=new FrameLayout(this);center.addView(apps,new FrameLayout.LayoutParams(dp(54),dp(54),Gravity.CENTER));bar.addView(center,stretch());}
             for(Entry item:all)if(item.id.equals(dock.get(i))){bar.addView(tile(item,false,true),stretch());break;}

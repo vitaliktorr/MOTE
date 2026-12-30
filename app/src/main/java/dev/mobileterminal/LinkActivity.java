@@ -33,6 +33,11 @@ public final class LinkActivity extends Activity {
         try{store=new ProjectStore(new File(getFilesDir(),"projects"));}catch(Exception e){Ui.error(this,e);return;}home();incoming(getIntent());}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);incoming(intent);}
     private void incoming(Intent intent){
+        if(intent.getBooleanExtra("scanner",false)){
+            intent.removeExtra("scanner");
+            if(group==null&&!active)scan();else Ui.toast(this,p.t("Сначала выйди из текущей группы.","Leave your current group first."));
+            return;
+        }
         String code=intent.getStringExtra("invite");intent.removeExtra("invite");if(code!=null)preview(code);
     }
     private void home(){
@@ -44,10 +49,11 @@ public final class LinkActivity extends Activity {
         Button create=Ui.button(this,p.t("Создать группу","Create group"),this::chooseAddress);create.setBackground(Ui.surface(this,p.accent(),12));create.setTextColor(Ui.BG);host.addView(create);
         LinearLayout join=card(body,p.t("Второй телефон","Second phone"));
         EditText code=Ui.edit(this,p.t("Вставить приглашение","Paste invitation"));code.setSaveEnabled(false);code.setSingleLine();code.setInputType(129);code.setImportantForAutofill(2);code.setBackground(Ui.fill(this,Ui.BG,12));join.addView(code);
-        code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(256)});
+        code.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1024)});
         Button enter=Ui.button(this,p.t("Проверить приглашение","Review invitation"),()->{String input=code.getText().toString();code.setText("");preview(input);});enter.setBackground(Ui.surface(this,Ui.tint(Ui.PANEL,p.accent(),.18f),12));join.addView(enter);
         join.addView(Ui.button(this,p.t("Сканировать QR-код","Scan QR code"),this::scan));
-        join.addView(Ui.text(this,p.t("Вставь ссылку или код из старой версии. Камера нужна только для QR.","Paste a link or an older invite code. Camera is only used for QR."),14,Ui.MUTED));
+        join.addView(Ui.text(this,p.t("Сканируй QR группы или получи ярлык, виджет, файл или папку с другого MOTE. Можно вставить ссылку группы.","Scan a group QR or receive a shortcut, widget, file or folder from another MOTE. You can also paste a group link."),14,Ui.MUTED));
+        body.addView(Ui.button(this,p.t("Перенести данные MOTE","Transfer MOTE data"),()->TransferBundle.choose(this,store,p)));
     }
     private void scan(){
         if(checkSelfPermission(android.Manifest.permission.CAMERA)!=0){requestPermissions(new String[]{android.Manifest.permission.CAMERA},2);return;}
@@ -63,6 +69,9 @@ public final class LinkActivity extends Activity {
     private void preview(String input){
         if(group!=null||active){Ui.toast(this,p.t("Сначала выйди из текущей группы.","Leave your current group first."));return;}
         try{
+            if(input.startsWith(ShareCard.PREFIX)){
+                ShareCard.parse(input);startActivity(new Intent(this,ShareActivity.class).putExtra("receive",input));return;
+            }
             CoopInvite invite=CoopInvite.parse(input);
             if(confirmation!=null)confirmation.dismiss();
             confirmation=new AlertDialog.Builder(this).setTitle(p.t("Присоединиться к группе?","Join this group?"))
@@ -78,9 +87,7 @@ public final class LinkActivity extends Activity {
         String value=g.invitation;if(value.isEmpty())return;
         try{
             CoopInvite invite=CoopInvite.parse(value);com.google.zxing.common.BitMatrix matrix=CoopInvite.qr(value);
-            int w=matrix.getWidth();int[] pixels=new int[w*w];
-            for(int y=0;y<w;y++)for(int x=0;x<w;x++)pixels[y*w+x]=matrix.get(x,y)?0xff000000:0xffffffff;
-            ImageView image=new ImageView(this);image.setAdjustViewBounds(true);image.setImageBitmap(Bitmap.createBitmap(pixels,w,w,Bitmap.Config.RGB_565));
+            ImageView image=new ImageView(this);image.setAdjustViewBounds(true);image.setImageBitmap(CoopInvite.bitmap(matrix));
             displayed=value;qrDialog=new AlertDialog.Builder(this).setTitle("Co-op · TLS · "+invite.identity).setView(image)
                 .setPositiveButton(android.R.string.ok,null).setNeutralButton(p.t("Код для 0.5.1","Copy 0.5.1 code"),(d,i)->{if(value.equals(g.invitation))copyInvite(value);}).show();
         }catch(Exception e){Ui.toast(this,p.t("Не удалось показать QR-код","QR code unavailable"));}

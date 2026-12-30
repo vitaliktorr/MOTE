@@ -92,7 +92,7 @@ final class Activation {
     private void draw(){StringBuilder s=new StringBuilder();for(int i=0;i<6;i++)s.append(i<count?"● ":"○ ");dots.setText(s.toString().trim());}
     private void updatesChoice(LinearLayout body){
         daily=new CheckBox(activity);daily.setTypeface(Ui.regular(activity));daily.setTextColor(Ui.TEXT);daily.setText(p.t("Ежедневно проверять и сообщать об обновлениях","Check daily and notify me about updates"));
-        daily.setChecked(Updates.prefs(activity).getBoolean("daily",true));body.addView(daily);
+        daily.setChecked(Updates.prefs(activity).getBoolean("daily",!activity.getPackageName().endsWith(".local")));body.addView(daily);
     }
     private void press(char ch){
         if(busy)return;

@@ -42,6 +42,7 @@ final class LauncherIcon extends ImageView {
             case "monitor":drawable=R.drawable.ic_monitor_heart;break;
             case "sessions":drawable=R.drawable.ic_tab;break;
             case "link":drawable=R.drawable.ic_link;break;
+            case "scanner":drawable=R.drawable.ic_scanner;break;
             case "store":drawable=R.drawable.ic_store;break;
             case "widgets":drawable=R.drawable.ic_widgets;break;
             case "up":drawable=R.drawable.ic_expand_less;break;

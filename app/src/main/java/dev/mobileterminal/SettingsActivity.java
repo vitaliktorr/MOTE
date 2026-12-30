@@ -32,7 +32,8 @@ public class SettingsActivity extends Activity {
         p=Prefs.get(this);LinearLayout body=Ui.scroll(this,p.t("Настройки","Settings"));
         String version="";
         try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(android.content.pm.PackageManager.NameNotFoundException ignored){}
-        TextView build=Ui.text(this,"MOTE  "+version,14,Ui.MUTED);build.setPadding(Ui.dp(this,12),Ui.dp(this,6),0,Ui.dp(this,10));body.addView(build);
+        boolean beta=version.startsWith("1.")&&!version.equals("1.0.0");
+        TextView build=Ui.text(this,p.t("Версия MOTE · ","MOTE version · ")+version+(beta?p.t(" · бета"," · beta"):""),17,p.accent());build.setPadding(Ui.dp(this,12),Ui.dp(this,6),0,Ui.dp(this,10));body.addView(build);
         body.addView(Ui.button(this,p.t("Телефон и уведомления","Phone and notifications"),()->Ui.open(this,PhoneActivity.class)));
         body.addView(Ui.button(this,p.t("Обновления · GitHub","Updates · GitHub"),()->Ui.open(this,UpdatesActivity.class)));
         boolean eco=p.json.optBoolean("eco");

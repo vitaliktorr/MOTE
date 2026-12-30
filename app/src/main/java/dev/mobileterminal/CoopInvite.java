@@ -26,7 +26,15 @@ final class CoopInvite {
         return new CoopInvite(code,parts);
     }
     static BitMatrix qr(String code)throws WriterException{
-        return new QRCodeWriter().encode(PREFIX+code,BarcodeFormat.QR_CODE,640,640);
+        return matrix(PREFIX+code);
+    }
+    static BitMatrix matrix(String text)throws WriterException{
+        return new QRCodeWriter().encode(text,BarcodeFormat.QR_CODE,640,640);
+    }
+    static android.graphics.Bitmap bitmap(BitMatrix matrix){
+        int w=matrix.getWidth();int[] pixels=new int[w*w];
+        for(int y=0;y<w;y++)for(int x=0;x<w;x++)pixels[y*w+x]=matrix.get(x,y)?0xff000000:0xffffffff;
+        return android.graphics.Bitmap.createBitmap(pixels,w,w,android.graphics.Bitmap.Config.RGB_565);
     }
     static String read(LuminanceSource frame)throws ReaderException{
         return new QRCodeReader().decode(new BinaryBitmap(new HybridBinarizer(frame)),

@@ -107,7 +107,7 @@ print(result.stdout)
 if 'PASS:' not in result.stdout or 'FAIL:' in result.stdout:
     raise SystemExit('Android instrumentation failed')
 if args.workbench and not args.upgrade_before:
-    for stage in ('grid','shutdown'):
+    for stage in ('grid','share','shutdown'):
         result=subprocess.check_output(adb+['shell','am','instrument','-w','-r','-e','upgrade',stage,component])
         print(result.decode('utf8',errors='replace'))
         if b'PASS:' not in result or b'FAIL:' in result:raise SystemExit(stage+' instrumentation failed')

@@ -14,12 +14,11 @@ final class HomeEditor {
     private final Prefs p;
     private final HomeLayout layout;
     private final Map<String,String> names;
-    private final int capacity;
     private final WidgetBoard board;
     private final SharedPreferences saved,widgets;
     private AlertDialog dialog;
-    HomeEditor(HomeActivity screen,Prefs p,HomeLayout layout,Map<String,String> names,int capacity,WidgetBoard board){
-        this.screen=screen;this.p=p;this.layout=layout;this.names=names;this.capacity=capacity;this.board=board;
+    HomeEditor(HomeActivity screen,Prefs p,HomeLayout layout,Map<String,String> names,WidgetBoard board){
+        this.screen=screen;this.p=p;this.layout=layout;this.names=names;this.board=board;
         saved=screen.getPreferences(0);widgets=screen.getSharedPreferences("home-widgets",0);
     }
     private boolean enabled(){return saved.getBoolean("homeControl",false);}
@@ -44,7 +43,8 @@ final class HomeEditor {
             Path dir=HomeBridge.dir(screen);StringBuilder apps=new StringBuilder();
             for(Map.Entry<String,String> e:names.entrySet())apps.append(e.getKey()).append('\t').append(e.getValue().replaceAll("[\\p{Cc}\\p{Cf}]"," ")).append('\n');
             HomeBridge.write(dir.resolve("apps.txt"),apps.toString(),false);
-            HomeBridge.write(dir.resolve("home.txt"),HomePlan.describe(layout,p,board.snapshot(),capacity),false);
+            JSONArray grid=board.snapshot();
+            HomeBridge.write(dir.resolve("home.txt"),HomePlan.describe(layout,p,grid,grid.getInt(0)*grid.getInt(1)),false);
         }catch(Exception error){Ui.error(screen,error);}
     }
     void manage(){
@@ -111,10 +111,10 @@ final class HomeEditor {
         for(String k:new String[]{"accent","theme","wallpaper"})if(!p.json.getString(k).equals(plan.settings.json.getString(k)))appearance.put(k,p.json.getString(k));
         if(appearance.length()>0)backup.put("appearance",appearance);
         if(!plan.changed.isEmpty())backup.put("layout",layout.snapshot());
-        if(plan.widgets)backup.put("grid",widgets.getString("grid",""));
+        if(plan.widgets)backup.put("grid",widgets.getString("grid","")).put("sharedGrid",widgets.getBoolean("sharedGrid",false));
         if(!saved.edit().putString("homeUndo",backup.toString()).commit())throw new IOException("Backup");
         if(appearance.length()>0)plan.settings.save(screen);
-        if(plan.widgets)widgets.edit().putString("grid",plan.grid.toString()).apply();
+        if(plan.widgets)widgets.edit().putString("grid",plan.grid.toString()).putBoolean("sharedGrid",true).apply();
         if(!plan.changed.isEmpty())plan.layout.write(saved.edit()).apply();
     }
     private void undo(){
@@ -129,7 +129,7 @@ final class HomeEditor {
                         for(String k:new String[]{"accent","theme","wallpaper"})if(previous.has(k))now.json.put(k,previous.getString(k));
                         now.save(screen);
                     }
-                    if(backup.has("grid")){String old=backup.getString("grid");widgets.edit().putString("grid",old.isEmpty()?null:old).apply();}
+                    if(backup.has("grid")){String old=backup.getString("grid");widgets.edit().putString("grid",old.isEmpty()?null:old).putBoolean("sharedGrid",backup.optBoolean("sharedGrid")).apply();}
                     e.remove("homeUndo").apply();screen.recreate();
                 }catch(Exception error){Ui.error(screen,error);}
             }).show();
