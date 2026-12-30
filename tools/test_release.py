@@ -28,10 +28,10 @@ class ReleaseTest(unittest.TestCase):
         repo = 'vitaliktorr/MOTE'
         meta = dict(id=1, private=False, full_name=repo, default_branch='main', permissions=dict(push=True))
         sha = 'a' * 40
-        asset = dict(name='MOTE-10.apk', digest='sha256:' + 'b' * 64, size=42)
+        asset = dict(name=f'MOTE-{release.CODE}.apk', digest='sha256:' + 'b' * 64, size=42)
         for beta in (True, False):
             with self.subTest(beta=beta), patch.object(release, 'BETA', beta):
-                draft = dict(id=9, draft=True, prerelease=beta, name=release.TITLE, tag_name='v'+release.VERSION,
+                draft = dict(id=9, draft=True, prerelease=beta, name=release.TITLE, tag_name=release.TAG,
                              target_commitish=sha, assets=[asset])
                 responses = ['', sha] + [json.dumps(item) for item in (
                     meta, dict(sha=sha), [], {}, dict(databaseId=9), draft, meta,
@@ -42,6 +42,7 @@ class ReleaseTest(unittest.TestCase):
                 create = next(args for args in calls if 'create' in args)
                 publish = next(args for args in calls if 'PATCH' in args)
                 self.assertIn('--draft', create)
+                self.assertIn(release.TAG, create)
                 self.assertEqual('--prerelease' in create, beta)
                 self.assertIn('make_latest=' + str(not beta).lower(), publish)
 

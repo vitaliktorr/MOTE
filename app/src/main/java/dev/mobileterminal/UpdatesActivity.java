@@ -8,7 +8,7 @@ import android.provider.Settings;
 import android.widget.*;
 
 public final class UpdatesActivity extends Activity {
-    private Prefs p;private EditText repo,token;private Switch daily;private TextView state;private Button update,install;
+    private Prefs p;private EditText repo,token;private Switch daily,beta;private TextView state;private Button update,install;
     private boolean resumed,permissionReturned;
     private final Runnable refreshWhenIdle=this::refresh;
     private static final int INSTALL_PERMISSION=41;
@@ -18,6 +18,8 @@ public final class UpdatesActivity extends Activity {
         if(!Activation.ready(this)){startActivity(new Intent(this,HomeActivity.class));finish();return;}
         LinearLayout body=Ui.scroll(this,p.t("Обновления MOTE","MOTE updates"));SharedPreferences saved=Updates.prefs(this);
         body.addView(Ui.text(this,"GitHub Releases",20,p.accent()));
+        beta=new Switch(this);beta.setTypeface(Ui.regular(this));beta.setText(p.t("Включать бета-версии","Include beta versions"));beta.setTextColor(Ui.TEXT);beta.setChecked(saved.getBoolean("beta",false));beta.setMinimumHeight(Ui.dp(this,48));body.addView(beta);
+        body.addView(Ui.text(this,p.t("По умолчанию только стабильные релизы. Бета-версии могут содержать ошибки. Выбор сохраняется при проверке или по кнопке «Сохранить».","Stable releases only by default. Betas can contain bugs. Check for updates or tap Save to keep this setting."),13,Ui.MUTED));
         try{if(OpenCodeProfile.available(getAssets()))body.addView(Ui.text(this,p.t("Релизы GitHub не содержат личный ключ. Сначала запусти Debian с установленным OpenCode, чтобы профиль сохранился в Linux. После обновления и сброса Debian понадобится личный APK или повторная настройка.","GitHub releases omit the personal key. Run Debian with OpenCode installed first to keep your profile in Linux. Resetting Debian after updating will require manual setup or a personal build."),13,p.accent()));}catch(Exception ignored){}
         update=Ui.button(this,p.t("Обновить MOTE","Update MOTE"),()->{if(save(false))prepare(false);});
         update.setBackground(Ui.surface(this,p.accent(),16));update.setTextColor(Ui.BG);body.addView(update);
@@ -40,6 +42,7 @@ public final class UpdatesActivity extends Activity {
                 .putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID,Updates.CHANNEL));}catch(Exception e){Ui.error(this,e);}
         }));
         body.addView(Ui.button(this,p.t("Сбросить настройки обновлений","Reset update settings"),()->{if(Updates.working.get())return;try{Updates.clear(this);recreate();}catch(Exception e){Ui.error(this,e);}}));
+        beta.setOnCheckedChangeListener((button,on)->refresh());
         if(b==null&&Updates.DOWNLOAD.equals(getIntent().getAction())&&saved.getBoolean("daily",false)
             &&saved.getString("repo","").equals(getIntent().getStringExtra("repo"))){getIntent().setAction(null);prepare(false);}
     }
@@ -48,10 +51,11 @@ public final class UpdatesActivity extends Activity {
         try{official=Updates.DEFAULT_REPO.equalsIgnoreCase(Updates.repo(repo.getText().toString().trim()));}catch(Exception ignored){}
         if(official){token.setText("");token.setHint("GitHub token");}
         token.setVisibility(official?android.view.View.GONE:android.view.View.VISIBLE);
+        beta.setVisibility(official?android.view.View.VISIBLE:android.view.View.GONE);
     }
     private boolean save(boolean explicit){
         if(Updates.working.get())return false;
-        try{Updates.configure(this,repo.getText().toString().trim(),token.getText().toString().trim(),daily.isChecked());repo.setText(Updates.prefs(this).getString("repo",Updates.DEFAULT_REPO));token.setText("");if(Updates.prefs(this).contains("token"))token.setHint(p.t("Токен сохранён","Token saved"));
+        try{Updates.configure(this,repo.getText().toString().trim(),token.getText().toString().trim(),daily.isChecked(),beta.isChecked());repo.setText(Updates.prefs(this).getString("repo",Updates.DEFAULT_REPO));token.setText("");if(Updates.prefs(this).contains("token"))token.setHint(p.t("Токен сохранён","Token saved"));
             if(explicit&&daily.isChecked()&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},2);
             if(explicit)Ui.toast(this,p.t("Сохранено","Saved"));return true;
         }catch(Exception e){Ui.toast(this,p.t("Проверь owner/repo, токен и расписание","Check owner/repo, token and schedule"));return false;}
@@ -116,8 +120,9 @@ public final class UpdatesActivity extends Activity {
     private void finishShutdown(){UpdateStop.finish();release();}
     private void refresh(){
         SharedPreferences s=Updates.prefs(this);boolean busy=Updates.working.get();
+        beta.setEnabled(!busy);
         state.setText(s.getString("status",""));update.setEnabled(!busy);update.setAlpha(busy?.55f:1f);
-        install.setVisibility(!busy&&Updates.apk(this).isFile()?android.view.View.VISIBLE:android.view.View.GONE);
+        install.setVisibility(!busy&&beta.isChecked()==s.getBoolean("beta",false)&&Updates.apk(this).isFile()?android.view.View.VISIBLE:android.view.View.GONE);
         // A daily check can finish without writing another preference after it drops the lock.
         state.removeCallbacks(refreshWhenIdle);if(busy&&resumed)state.postDelayed(refreshWhenIdle,500);
     }

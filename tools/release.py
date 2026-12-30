@@ -12,11 +12,12 @@ import shutil
 import subprocess
 import sys
 import zipfile
-from mote_version import CODE, VERSION, STANDARD_APK
+from mote_version import CODE, VERSION, STANDARD_APK, TAG
 
 ROOT=Path(__file__).resolve().parents[1]
 BETA=VERSION not in ('1.0.0','2.0.0')
 TITLE='MOTE '+VERSION+(' — бета' if BETA else ' — релиз')
+if TAG!='v'+VERSION:TITLE+=f' · дополнение {CODE}'
 
 def check_public_apk(z):
     names=z.namelist()
@@ -31,7 +32,7 @@ def check_public_apk(z):
 
 def publish_with_gh(repo,dest,digest,size):
     """Use an existing GitHub CLI login; credentials stay with gh."""
-    tag='v'+VERSION
+    tag=TAG
     def cli(*args):
         return subprocess.check_output(args,cwd=ROOT,encoding='utf-8').strip()
     def api(path,*args):
@@ -48,7 +49,7 @@ def publish_with_gh(repo,dest,digest,size):
     if api('/commits/'+meta['default_branch'])['sha']!=sha:raise SystemExit('Default branch must match local HEAD')
     if api('/git/matching-refs/tags/'+tag):raise SystemExit('Check existing tags before publishing')
     slug='github.com/'+repo
-    notes=ROOT/'docs'/('release-'+VERSION+'.md')
+    notes=ROOT/'docs'/('release-'+tag[1:]+'.md')
     changes=notes.read_text(encoding='utf-8').strip()+'\n\n' if notes.exists() else ''
     cli('gh','release','create',tag,'--repo',slug,'--draft','--target',sha,'--title',TITLE,
         *(['--prerelease'] if BETA else []),'--notes',changes+digest,str(dest))
@@ -106,12 +107,12 @@ def main():
         finally:conn.close()
     meta=request('GET','')
     if meta.get('private') is not True or meta.get('full_name','').lower()!=repo.lower():raise SystemExit('Private repository required')
-    draft=request('POST','/releases',{'draft':True,'tag_name':'v'+version,'name':TITLE,'prerelease':BETA})
+    draft=request('POST','/releases',{'draft':True,'tag_name':TAG,'name':TITLE,'prerelease':BETA})
     endpoint='/releases/'+str(int(draft['id']))
     uploaded=request('POST',endpoint+'/assets?name='+dest.name,data,True)
     if uploaded.get('digest')!=digest or uploaded.get('size')!=len(data):raise SystemExit('Asset mismatch; left as draft')
     if request('GET','').get('private') is not True:raise SystemExit('Visibility changed; left as draft')
     request('PATCH',endpoint,{'draft':False,'make_latest':'false' if BETA else 'true'})
-    print('Published',repo,'v'+version)
+    print('Published',repo,TAG)
 
 if __name__=='__main__':main()

@@ -37,6 +37,17 @@ final class TerminalSessions extends TerminalLog implements TerminalSessionClien
     String linuxFailure(){return linux==null?null:linux.failure();}
     int linuxExitStatus(){return linux.terminal().getExitStatus();}
     boolean isLinux(TerminalSession s){return linux!=null&&linux.terminal()==s;}
+    TerminalSession runningCode(){
+        if(linuxState()!=LinuxSession.State.RUNNING)return null;
+        TerminalSession s=linux.terminal();String task=s.mSessionName;
+        return s.isRunning()&&("OpenCode".equals(task)||task!=null&&task.startsWith("ai · "))?s:null;
+    }
+    TerminalSession openCode(Context c)throws IOException{
+        TerminalSession active=runningCode();if(active!=null){selected=active;return active;}
+        if(!OpenCodeStore.executable(c.getFilesDir(),RootfsCatalog.forAbi(android.os.Build.SUPPORTED_ABIS[0])))
+            throw new IOException(Prefs.get(c).t("Сначала установи OpenCode в разделе Linux.","Install OpenCode in Linux first."));
+        return launch(c,"OpenCode","/bin/sh","-c","cd /root && exec /usr/local/bin/opencode --standalone");
+    }
     boolean linuxActive(){LinuxSession.State s=linuxState();return s!=LinuxSession.State.IDLE&&s!=LinuxSession.State.EXITED;}
     TerminalSession createLinux(Context c)throws IOException{
         return launch(c,null,"/bin/sh","-i");

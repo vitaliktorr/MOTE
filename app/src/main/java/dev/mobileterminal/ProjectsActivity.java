@@ -24,7 +24,8 @@ public class ProjectsActivity extends Activity {
             Button b=Ui.button(this,"▦  "+n,()->showProject(n));b.setOnLongClickListener(v->{actions(n,"",false);return true;});body.addView(b);
         }
         if(getIntent().hasExtra("project")){
-            String n=getIntent().getStringExtra("project"),path=getIntent().getStringExtra("path");getIntent().removeExtra("project");browse(n,path);
+            String n=getIntent().getStringExtra("project"),path=getIntent().getStringExtra("path"),task=getIntent().getStringExtra("task");getIntent().removeExtra("project");
+            if("run".equals(task)||"ai".equals(task))launch(n,task);else browse(n,path);
         }
     }
     private void mini(){
@@ -120,7 +121,7 @@ public class ProjectsActivity extends Activity {
             if(TerminalSessions.INSTANCE.linuxActive()||RuntimePreparation.busy||!RootfsStore.prepared(getFilesDir(),image)||(ai&&!OpenCodeStore.executable(getFilesDir(),image))){
                 Ui.open(this,RuntimeActivity.class);return;
             }
-            if(action.equals("run")&&!store.resolve(n,"main.sh").isFile())throw new IOException("main.sh ?");
+            if(action.equals("run"))ShareFiles.source(store,n,"main.sh",true);
         }catch(Exception e){Ui.error(this,e);return;}
         String text=p.t("Только доверенные проекты. Debian имеет доступ к сети и данным приложения. PRoot не песочница.","Trusted projects only. Debian can access the network and app data. PRoot is not a sandbox.");
         if(ai)text+=p.t("\nOpenCode может загрузить плагины и передать код провайдеру. Текущий снимок заменит предыдущий (до 32 МиБ, без ссылок и .history).","\nOpenCode may load plugins and send code to the provider. The new snapshot replaces the previous one (32 MiB limit, excludes links and .history).");

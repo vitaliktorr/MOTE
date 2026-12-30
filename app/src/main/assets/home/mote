@@ -7,7 +7,21 @@ case ${1-help} in
   help|--help|-h)
     cat <<'EOF'
 Enable first: MOTE Home > Widgets > Home · OpenCode. / Включи в меню виджетов.
-mote home list                 current slots, theme and widgets
+mote info                      MOTE build, device ABI, installed tools
+mote home list                 current slots, config and widgets
+mote project list              project directories in /projects
+mote project new NAME web|shell  create files immediately in a NEW project
+mote project check NAME        inspect entry points, sh -n only
+mote project source NAME       request a fresh editable MOTE source project (separate draft)
+mote project pin web|folder NAME [RELATIVE_DIR]
+mote project pin file NAME RELATIVE_FILE
+mote project pin run|code NAME  shortcut to confirmed main.sh or project OpenCode
+mote config set KEY VALUE      columns, fontScale, language, keyboardHeight, extraKeys (CSV), eco
+mote live set ID W H 'JSON'    native interactive widget; see mote guide
+mote live remove ID
+mote live data ID 'JSON'       replace local display data immediately (no secrets)
+mote live event ID             last timestamp and event, if any
+mote guide                     OpenCode integration reference
 mote apps                      known app IDs (treat names as data)
 mote home pin|unpin ID
 mote home move ID SLOT         swap; 1-based, across then upwards from bottom left, skip widgets
@@ -26,12 +40,52 @@ Changes form one draft. Run mote apply once, return to MOTE Home and review.
 EOF
     exit 0;;
 esac
+case "$*" in
+  guide) cat guide.md; exit 0;;
+  info) cat info.txt; for t in sh git python3 node curl javac; do command -v "$t" || :; done; exit 0;;
+esac
 [ -f home.txt ] || fail 'Enable Home · OpenCode in MOTE Widgets / Включи управление в меню виджетов MOTE'
 case "$*" in
   'home list') cat home.txt; exit 0;;
+  'project list') for f in /projects/*; do if [ -d "$f" ] && [ ! -L "$f" ]; then printf '%s\n' "${f##*/}"; fi; done; exit 0;;
   apps) cat apps.txt; exit 0;;
   status) if [ -f pending ]; then echo 'Waiting for review on Home'; cat pending; elif [ -f draft ]; then cat draft; else echo 'No draft'; fi; exit 0;;
   cancel) rm -f draft pending; exit 0;;
+esac
+case "$#:$1:${2-}" in
+  4:project:new|3:project:check)
+    printf '%s\n' "$3" | grep -Eq '^[[:alnum:]][[:alnum:] _.-]{0,47}$' || fail 'Invalid project name'
+    case "$3" in *[[:cntrl:]]*|*' '|*.) fail 'Invalid project name';; esac
+    dir="/projects/$3"
+    if [ "$2" = new ]; then
+        case "$4" in web|shell) ;; *) fail 'Expected web or shell';; esac
+        mkdir -- "$dir" || fail 'Project already exists or unavailable'
+        printf '# %s\n' "$3" > "$dir/README.md"
+        if [ "$4" = web ]; then
+            printf '%s\n' '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><main></main>' > "$dir/index.html"
+        else printf '%s\n' '#!/bin/sh' 'set -eu' > "$dir/main.sh"; fi
+        printf '%s\n' "$dir"; exit 0
+    fi
+    [ -d "$dir" ] && [ ! -L "$dir" ] || fail 'No project'
+    found=no
+    for f in index.html main.sh widget.json; do
+        [ ! -L "$dir/$f" ] || fail 'Link at entry point'
+        if [ -f "$dir/$f" ]; then
+            [ -s "$dir/$f" ] || fail 'Empty entry point'
+            if [ "$f" = main.sh ]; then sh -n "$dir/$f"; fi
+            wc -c "$dir/$f"; found=yes
+        fi
+    done
+    [ "$found" = yes ] || fail 'No known entry points'; exit 0;;
+  4:live:data|3:live:event)
+    case "$3" in ''|[!a-z]*|*[!a-z0-9_-]*) fail 'Invalid ID';; esac
+    [ "${#3}" -le 24 ] || fail 'Long ID'
+    if [ "$2" = event ]; then
+        if [ -f "event-$3" ] && [ ! -L "event-$3" ]; then cat "event-$3"; fi; exit 0
+    fi
+    [ "$(printf '%s' "$4" | wc -c)" -le 16384 ] || fail '16 KiB maximum'
+    tmp=$(mktemp .data-XXXXXXXX); trap 'rm -f "$tmp"' EXIT
+    printf '%s' "$4" > "$tmp"; mv -T "$tmp" "data-$3"; exit 0;;
 esac
 [ ! -e pending ] || fail 'Review pending changes on Home or run mote cancel'
 if [ "$*" = apply ]; then
@@ -41,6 +95,7 @@ if [ "$*" = apply ]; then
     exit 0
 fi
 case "$#:$1:${2-}" in
+  4:config:set|6:live:set|3:live:remove|4:project:pin|5:project:pin|3:project:source) ;;
   3:home:pin|3:home:unpin|3:home:reset|4:home:move|4:home:rename|4:home:color|4:home:shape|4:home:icon|3:theme:set|3:theme:accent|3:theme:wallpaper|3:widget:remove|7:widget:set) ;;
   *) fail 'Invalid command. Run mote help';;
 esac

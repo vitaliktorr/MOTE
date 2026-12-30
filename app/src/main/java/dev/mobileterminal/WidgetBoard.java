@@ -29,7 +29,8 @@ final class WidgetBoard extends ViewGroup {
     private boolean moved;
 
     private final class Item {
-        int type,cell,w,h;View view;
+        int type,cell,w,h;View view;LiveSpec live;
+        String label(){return live==null?names[type]:live.title;}
         Item(int type,int cell,int w,int h){this.type=type;this.cell=cell;this.w=w;this.h=h;}
         long mask(int at){
             if(at<0||at>=cells()||w<1||w>columns||h<1||h>2||at%columns+w>columns||at/columns+h>rows)return 0;
@@ -54,7 +55,7 @@ final class WidgetBoard extends ViewGroup {
         items.add(new Item(MONITOR,activity instanceof HomeActivity?columns:0,columns,1));
     }
     private void load(){
-        rows=measuredRows;items.clear();Set<Integer> kinds=new HashSet<>();
+        rows=measuredRows;items.clear();Set<Integer> kinds=new HashSet<>();Set<String> ids=new HashSet<>();
         boolean legacy=!saved.contains("grid");
         String json=legacy?saved.getString("layout",SPLIT_DEFAULT):saved.getString("grid","");
         if(legacy&&SPLIT_DEFAULT.equals(json)){defaults();return;}
@@ -65,20 +66,26 @@ final class WidgetBoard extends ViewGroup {
             for(int i=legacy?0:2;i<array.length();i++){
                 JSONArray a=array.getJSONArray(i);
                 int type=a.getInt(0),pos=a.getInt(1),w=a.getInt(2),h=a.getInt(3);
-                if(type<0||type>=names.length||!kinds.add(type)||pos<0||pos>=cols*oldRows||w<1||w+pos%cols>cols||h<1||h>2||pos/cols+h>oldRows)throw new IllegalArgumentException();
+                LiveSpec live=type==LiveSpec.TYPE?LiveSpec.from(a):null;
+                if(live==null?(type<0||type>=names.length||!kinds.add(type)):(!ids.add(live.id)||ids.size()>LiveSpec.LIMIT))throw new IllegalArgumentException();
+                if(pos<0||pos>=cols*oldRows||w<1||w+pos%cols>cols||h<1||h>2||pos/cols+h>oldRows)throw new IllegalArgumentException();
                 int y=legacy?oldRows-h-pos/cols:pos/cols;
                 int width=w==cols?columns:legacy?columns/2:Math.min(w,columns);
                 int x=pos%cols+w==cols?columns-width:Math.min(pos%cols,columns-width);
                 if(y+h==oldRows)y=rows-h;
                 else if(activity instanceof HomeActivity&&!saved.getBoolean("sharedGrid",false))y++;
-                items.add(new Item(type,Math.min(y,rows-h)*columns+x,width,h));
+                Item item=new Item(type,Math.min(y,rows-h)*columns+x,width,h);item.live=live;items.add(item);
             }
             // Reflow for a shorter window without overwriting the saved arrangement.
             while(!placeOthers(null,0,-1))if(++rows>10)throw new IllegalArgumentException();
         }catch(Exception bad){defaults();}
     }
     JSONArray snapshot(){
-        JSONArray layout=new JSONArray().put(columns).put(rows);for(Item i:items)layout.put(new JSONArray().put(i.type).put(i.cell).put(i.w).put(i.h));
+        JSONArray layout=new JSONArray().put(columns).put(rows);
+        for(Item i:items){
+            JSONArray a=new JSONArray().put(i.type).put(i.cell).put(i.w).put(i.h);
+            if(i.live!=null)a.put(i.live.id).put(i.live.spec);layout.put(a);
+        }
         return layout;
     }
     private void save(){
@@ -94,7 +101,8 @@ final class WidgetBoard extends ViewGroup {
         if(measuring)removeAllViewsInLayout();else removeAllViews();
         for(Item i:items){
             View view;
-            if(i.type==CLOCK){
+            if(i.live!=null){view=new LiveWidget((HomeActivity)activity,i.live,prefs,false);}
+            else if(i.type==CLOCK){
                 TextClock clock=new TextClock(activity);clock.setFormat12Hour("HH:mm");clock.setFormat24Hour("HH:mm");clock.setTypeface(Ui.medium(activity));
                 clock.setLetterSpacing(-.045f);clock.setIncludeFontPadding(false);clock.setSingleLine();clock.setGravity(Gravity.CENTER);clock.setTextColor(Ui.TEXT);
                 clock.setAutoSizeTextTypeUniformWithConfiguration(12,i.w==1?28:56,1,TypedValue.COMPLEX_UNIT_DIP);view=clock;
@@ -106,8 +114,10 @@ final class WidgetBoard extends ViewGroup {
             }else{
                 view=meter(i.type);view.setBackground(Ui.surface(activity,glass,i.w==1?18:22));
             }
-            view.setContentDescription(names[i.type]);
-            view.setOnClickListener(v->{if(i.type==COOP)activity.startActivity(new Intent(activity,LinkActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));else Ui.open(activity,MonitorActivity.class);});
+            if(i.live==null){
+                view.setContentDescription(names[i.type]);
+                view.setOnClickListener(v->{if(i.type==COOP)activity.startActivity(new Intent(activity,LinkActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));else Ui.open(activity,MonitorActivity.class);});
+            }
             view.setOnLongClickListener(v->{
                 if(!v.isPressed()){edit(i);return true;}
                 moving=i;target=i.cell;moved=false;v.setAlpha(.8f);v.setTranslationZ(dp(8));invalidate();return true;
@@ -117,10 +127,12 @@ final class WidgetBoard extends ViewGroup {
         }
         if(last!=null)update(last);if(!measuring)requestLayout();invalidate();
     }
+    void liveEnabled(boolean enabled){for(Item i:items)if(i.view instanceof LiveWidget)((LiveWidget)i.view).enabled(enabled);}
     void update(ResourceMonitor.Sample s){
         last=s;
         for(Item i:items){
-            if(i.type==MONITOR){
+            if(i.live!=null)((LiveWidget)i.view).update(s);
+            else if(i.type==MONITOR){
                 LinearLayout panel=(LinearLayout)i.view;
                 updateMeter((HomeMeter)panel.getChildAt(0),RAM,s);
                 updateMeter((HomeMeter)panel.getChildAt(1),BATTERY,s);
@@ -214,7 +226,7 @@ final class WidgetBoard extends ViewGroup {
     private void full(){Ui.toast(activity,prefs.t("Нет места. Уменьши или убери другой виджет.","No space. Shrink or remove another widget."));}
     void manage(){
         ArrayList<String> labels=new ArrayList<>();labels.add(prefs.t("Добавить виджет","Add widget"));
-        for(Item i:items)labels.add(names[i.type]+"   ·   "+i.w+" × "+i.h);
+        for(Item i:items)labels.add(i.label()+"   ·   "+i.w+" × "+i.h);
         labels.add(prefs.t("Вернуть исходный вид","Restore defaults"));
         if(activity instanceof HomeActivity)labels.add(prefs.t("Рабочий стол · OpenCode","Home · OpenCode"));
         new AlertDialog.Builder(activity).setTitle(prefs.t("Виджеты MOTE","MOTE widgets")).setItems(labels.toArray(new String[0]),(d,n)->{
@@ -226,12 +238,12 @@ final class WidgetBoard extends ViewGroup {
     }
     private void choose(Item replace){
         List<String> choices=new ArrayList<>(Arrays.asList(names));
-        for(Item i:items)choices.remove(names[i.type]);
+        for(Item i:items)if(i.live==null)choices.remove(names[i.type]);
         if(choices.isEmpty()){full();return;}
         new AlertDialog.Builder(activity).setTitle(prefs.t("Выбери виджет","Choose widget")).setItems(choices.toArray(new String[0]),(d,n)->{
             int type=Arrays.asList(names).indexOf(choices.get(n));
             int width=type==MONITOR?2:1;
-            if(replace!=null&&replace.w>=width){replace.type=type;save();return;}
+            if(replace!=null&&replace.w>=width){replace.type=type;replace.live=null;save();return;}
             Item item=new Item(type,replace==null?0:replace.cell,width,1);
             if(replace!=null)items.remove(replace);
             long used=occupied()|shortcuts();
@@ -259,12 +271,12 @@ final class WidgetBoard extends ViewGroup {
     }
     private void edit(Item item){
         LinearLayout sizes=Ui.column(activity);
-        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle(names[item.type]+" · "+item.w+" × "+item.h).setView(sizes)
+        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle(item.label()+" · "+item.w+" × "+item.h).setView(sizes)
             .setNegativeButton(prefs.t("Заменить","Replace"),(d,n)->choose(item))
             .setPositiveButton(prefs.t("Убрать","Remove"),(d,n)->{items.remove(item);save();}).create();
         for(int height=1;height<=2;height++){
             LinearLayout row=new LinearLayout(activity);sizes.addView(row);
-            for(int width=item.type==MONITOR?2:1;width<=columns;width++){
+            for(int width=item.live!=null?Math.max(1,item.live.buttons.length()):item.type==MONITOR?2:1;width<=columns;width++){
                 int w=width,h=height;
                 Button b=Ui.button(activity,w+" × "+h,()->{dialog.dismiss();arrange(item,item.cell,w,h);});
                 b.setSingleLine();b.setAutoSizeTextTypeUniformWithConfiguration(9,15,1,TypedValue.COMPLEX_UNIT_SP);
@@ -272,7 +284,8 @@ final class WidgetBoard extends ViewGroup {
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(48),1);lp.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(b,lp);
             }
         }
-        sizes.addView(Ui.button(activity,prefs.t("Поделиться","Share"),()->{
+        if(item.live!=null)sizes.addView(Ui.text(activity,"  "+item.live.id+" · "+item.live.tap+"\n  "+(item.live.url.isEmpty()?item.live.source:item.live.url),13,Ui.TEXT));
+        else sizes.addView(Ui.button(activity,prefs.t("Поделиться","Share"),()->{
             dialog.dismiss();ShareActivity.send(activity,"widget",item.type+":"+item.w+":"+item.h,null);
         }));
         dialog.show();

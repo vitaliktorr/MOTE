@@ -35,7 +35,7 @@ public class TerminalActivity extends Activity implements TerminalSessions.Liste
         action(sessionBar,R.drawable.ic_keyboard,p.t("Клавиатура","Keyboard"),this::keyboard);
         action(sessionBar,R.drawable.ic_more_horiz,p.t("Меню терминала","Terminal menu"),this::menu);root.addView(sessionBar);
         ctrlBar=Ui.ctrlShortcuts(this,p,true,this::shortcut);ctrlBar.setVisibility(View.GONE);root.addView(ctrlBar,-1,Ui.dp(this,44));
-        terminal=new TerminalView(this,null);terminal.setTerminalViewClient(new Input());
+        terminal=new TerminalView(this,null);terminal.setTerminalViewClient(new Input(modifiers,this::refreshModifiers,this::keyboard,step->{font=Math.max(8,Math.min(28,font+step));terminal.setTextSize(Ui.dp(this,font));}));
         terminal.setFocusable(true);terminal.setFocusableInTouchMode(true);
         terminal.setTextSize(Ui.dp(this,font));terminal.setTypeface(Ui.mono(this));
         terminal.setKeepScreenOn(false);terminal.setIsTerminalViewKeyLoggingEnabled(false);
@@ -98,10 +98,15 @@ public class TerminalActivity extends Activity implements TerminalSessions.Liste
     @Override protected void onSaveInstanceState(Bundle out){if(manager.selected!=null)out.putString("session",manager.selected.mHandle);super.onSaveInstanceState(out);}
     @Override protected void onStop(){if(manager.listener==this)manager.listener=null;super.onStop();}
     public void changed(TerminalSession s){if(s==null){finish();return;}if(manager.selected!=attached)attach();else if(s==manager.selected)update();}
-    private class Input extends TerminalLog implements TerminalViewClient {
+    static final class Input extends TerminalLog implements TerminalViewClient {
+        private final KeyState modifiers;
+        private final Runnable refresh,keyboard;
+        private final java.util.function.IntConsumer zoom;
+        Input(KeyState keys,Runnable refresh,Runnable keyboard,java.util.function.IntConsumer zoom){this.modifiers=keys;this.refresh=refresh;this.keyboard=keyboard;this.zoom=zoom;}
+        private void refreshModifiers(){refresh.run();}
         private boolean eventAlt;
-        public float onScale(float scale){if(scale<.9f||scale>1.1f){font=Math.max(8,Math.min(28,font+(scale>1?1:-1)));terminal.setTextSize(Ui.dp(TerminalActivity.this,font));return 1;}return scale;}
-        public void onSingleTapUp(MotionEvent e){keyboard();}
+        public float onScale(float scale){if(scale<.9f||scale>1.1f){zoom.accept(scale>1?1:-1);return 1;}return scale;}
+        public void onSingleTapUp(MotionEvent e){keyboard.run();}
         public boolean shouldBackButtonBeMappedToEscape(){return false;}
         public boolean shouldEnforceCharBasedInput(){return false;}
         public boolean shouldUseCtrlSpaceWorkaround(){return false;}

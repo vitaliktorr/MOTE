@@ -50,8 +50,8 @@ final class HomeEditor {
     void manage(){
         boolean on=enabled();
         String message=p.t("Удерживай ярлык и перетащи его в другую ячейку. Для смены страницы задержись у края экрана.\n\n","Hold and drag a shortcut. Pause at an edge to switch pages.\n\n")+
-            p.t("После включения программы Debian увидят список приложений, веб-ярлыки и оформление. OpenCode может отправить эти данные провайдеру. Работай только с доверенными проектами.\n\n","When enabled, Debian programs can read your app list, web shortcuts and appearance. OpenCode may send these to your provider. Use trusted projects only.\n\n")+
-            p.t("Пример запроса в OpenCode:\n@mote-home Перемести OpenCode на первое место и сделай значок круглым и фиолетовым.\n\nВернись на главный экран и подтверди изменения.","Try in OpenCode:\n@mote-home Move OpenCode to the first slot and make its icon round and purple.\n\nReturn to Home to confirm changes.");
+            p.t("Программы Debian увидят список приложений, ярлыки, настройки интерфейса и клавиатуры, описания виджетов. OpenCode может отправить эти данные провайдеру. Используй доверенные проекты.\n\n","Debian programs can read your app list, shortcuts, UI and keyboard settings and widget definitions. OpenCode may send these to your provider. Use trusted projects only.\n\n")+
+            p.t("Попроси OpenCode создать приложение, настроить клавиатуру или добавить виджет. Проверь изменения и адреса источников на главной. Отключение остановит обновление данных этих виджетов.","Ask OpenCode to create an app, customize the keyboard or add a widget. Review changes and feed URLs on Home. Disabling pauses live widget feeds.");
         AlertDialog.Builder b=new AlertDialog.Builder(screen).setTitle(p.t("Рабочий стол · OpenCode","Home · OpenCode")).setMessage(message)
             .setPositiveButton(on?p.t("Выключить","Disable"):p.t("Включить","Enable"),(d,i)->{
                 try{
@@ -59,6 +59,7 @@ final class HomeEditor {
                     HomeBridge.clear(screen);
                     if(!on){saved.edit().putBoolean("homeControl",true).apply();publish();}
                     Ui.toast(screen,on?p.t("Управление выключено","Home control off"):p.t("Готово. Открой OpenCode или Linux.","Ready. Open OpenCode or Linux."));
+                    board.liveEnabled(!on);
                 }catch(Exception error){Ui.error(screen,error);}
             }).setNegativeButton(android.R.string.cancel,null);
         if(saved.contains("homeUndo"))b.setNeutralButton(p.t("Откатить","Undo"),(d,i)->undo());
@@ -71,9 +72,11 @@ final class HomeEditor {
             String request=HomeBridge.pending(screen);if(request==null)return;
             String storedGrid=widgets.getString("grid",null);
             JSONArray original=board.snapshot();HomePlan plan=new HomePlan(layout,p,original,names);plan.parse(request);
+            if(!plan.projects.isEmpty())plan.validateProjects(new ProjectStore(new java.io.File(screen.getFilesDir(),"projects")));
             LinearLayout preview=Ui.column(screen);preview.setPadding(Ui.dp(screen,20),Ui.dp(screen,12),Ui.dp(screen,20),Ui.dp(screen,12));
             preview.addView(Ui.text(screen,plan.summary.toString(),16,Ui.TEXT));
-            for(String id:plan.changed)if(plan.layout.slots.contains(id)){
+            for(LiveSpec spec:plan.previews)preview.addView(new LiveWidget(screen,spec,p,true),-1,Ui.dp(screen,105));
+            for(String id:plan.changed)if(plan.layout.slots.contains(id)&&names.containsKey(id)){
                 LinearLayout row=new LinearLayout(screen);row.setGravity(android.view.Gravity.CENTER_VERTICAL);
                 int size=Ui.dp(screen,54);row.addView(screen.previewIcon(id,plan.layout,plan.settings),size,size);
                 row.addView(Ui.text(screen,"   "+plan.layout.label(id,names.get(id)),16,Ui.TEXT));preview.addView(row);
@@ -93,6 +96,8 @@ final class HomeEditor {
                             current=new HomePlan(layout,p,board.snapshot(),names);current.parse(request);
                             if(!current.summary.toString().equals(plan.summary.toString()))throw new IOException(p.t("Открой рабочий стол заново.","Reopen Home."));
                         }
+                        if(current.source!=null){discard(request);screen.extractSource(current.source);return;}
+                        if(!current.projects.isEmpty())current.validateProjects(new ProjectStore(new java.io.File(screen.getFilesDir(),"projects")));
                         apply(current);discard(request);screen.recreate();
                     }catch(Exception error){Ui.error(screen,error);}
                 }).show();
@@ -108,7 +113,8 @@ final class HomeEditor {
     }
     private void apply(HomePlan plan)throws Exception{
         JSONObject backup=new JSONObject(),appearance=new JSONObject();
-        for(String k:new String[]{"accent","theme","wallpaper"})if(!p.json.getString(k).equals(plan.settings.json.getString(k)))appearance.put(k,p.json.getString(k));
+        for(String k:new String[]{"accent","theme","wallpaper","columns","fontScale","keyboardHeight","language","eco","extraKeys"})
+            if(!Objects.equals(p.json.optString(k),plan.settings.json.optString(k)))appearance.put(k,p.json.has(k)?p.json.get(k):JSONObject.NULL);
         if(appearance.length()>0)backup.put("appearance",appearance);
         if(!plan.changed.isEmpty())backup.put("layout",layout.snapshot());
         if(plan.widgets)backup.put("grid",widgets.getString("grid","")).put("sharedGrid",widgets.getBoolean("sharedGrid",false));
@@ -126,7 +132,7 @@ final class HomeEditor {
                     if(backup.has("layout"))new HomeLayout(backup.getJSONObject("layout")).write(e);
                     if(backup.has("appearance")){
                         JSONObject previous=backup.getJSONObject("appearance");Prefs now=Prefs.get(screen);
-                        for(String k:new String[]{"accent","theme","wallpaper"})if(previous.has(k))now.json.put(k,previous.getString(k));
+                        for(Iterator<String> keys=previous.keys();keys.hasNext();){String k=keys.next();if(previous.isNull(k))now.json.remove(k);else now.json.put(k,previous.get(k));}
                         now.save(screen);
                     }
                     if(backup.has("grid")){String old=backup.getString("grid");widgets.edit().putString("grid",old.isEmpty()?null:old).putBoolean("sharedGrid",backup.optBoolean("sharedGrid")).apply();}

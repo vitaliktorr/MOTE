@@ -45,7 +45,11 @@ final class Updates {
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());return g.generateKey();
     }
     static void configure(Context c,String name,String token,boolean daily)throws Exception{
+        configure(c,name,token,daily,false);
+    }
+    static void configure(Context c,String name,String token,boolean daily,boolean beta)throws Exception{
         name=repo(name);SharedPreferences p=prefs(c);SharedPreferences.Editor edit=p.edit();
+        beta=beta&&DEFAULT_REPO.equalsIgnoreCase(name);
         if(DEFAULT_REPO.equalsIgnoreCase(name)){
             name=DEFAULT_REPO;
             edit.remove("token").remove("iv");
@@ -54,11 +58,11 @@ final class Updates {
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key(true));cipher.updateAAD(name.getBytes("UTF-8"));
             edit.putString("iv",Base64.encodeToString(cipher.getIV(),2)).putString("token",Base64.encodeToString(cipher.doFinal(token.getBytes("UTF-8")),2));
         }else if(!name.equals(p.getString("repo",""))||!p.contains("token"))throw new IOException("GitHub token");
-        boolean changed=!name.equals(p.getString("repo",""));
+        boolean changed=!name.equals(p.getString("repo",""))||p.getBoolean("beta",false)!=beta;
         if(changed){apk(c).delete();edit.remove("digest").remove("code").remove("status").remove("checked");}
         if(changed||!daily){edit.remove("offered");c.getSystemService(NotificationManager.class).cancel(702);}
         if(!daily)AppCatalog.clearOffers(c);
-        edit.putString("repo",name).putBoolean("daily",daily).apply();UpdateJob.schedule(c,daily);
+        edit.putString("repo",name).putBoolean("daily",daily).putBoolean("beta",beta).apply();UpdateJob.schedule(c,daily);
     }
     static void clear(Context c)throws Exception{
         AppCatalog.clearOffers(c);
@@ -115,6 +119,25 @@ final class Updates {
         try{PackageInfo installed=pm.getPackageInfo(target,flags);if(code<=version(installed)||!Arrays.equals(signatures(old),signatures(installed)))throw new IOException("APK identity");}
         catch(PackageManager.NameNotFoundException absent){if(target.equals(c.getPackageName()))throw absent;}
     }
+    static final class Candidate {
+        final JSONObject asset;final long code;final String tag;
+        Candidate(JSONObject a,long n,String label){asset=a;code=n;tag=label;}
+    }
+    static Candidate select(JSONArray releases,long current,boolean beta)throws JSONException{
+        Candidate found=null;
+        for(int r=0;r<releases.length();r++){
+            JSONObject release=releases.getJSONObject(r);
+            if(release.getBoolean("draft")||(!beta&&release.getBoolean("prerelease")))continue;
+            JSONArray assets=release.getJSONArray("assets");
+            for(int i=0;i<assets.length();i++){
+                JSONObject a=assets.getJSONObject(i);String file=a.getString("name");
+                if(!file.matches("MOTE-[1-9][0-9]{0,9}\\.apk"))continue;
+                long code=Long.parseLong(file.substring(5,file.length()-4));
+                if(code>current){found=new Candidate(a,code,release.optString("tag_name"));current=code;}
+            }
+        }
+        return found;
+    }
     static boolean check(Context c){return check(c,true);}
     static boolean check(Context c,boolean download){
         SharedPreferences p=prefs(c);Prefs ui=Prefs.get(c);File part=null;
@@ -124,22 +147,23 @@ final class Updates {
             String token=official?"":token(p,name);
             JSONObject metadata=json(name,token);
             if(!name.equalsIgnoreCase(metadata.getString("full_name"))||(!official&&!metadata.getBoolean("private")))throw new IOException("Private repo required");
-            JSONObject release=json(name+"/releases/latest",token);
-            if(release.getBoolean("draft")||release.getBoolean("prerelease"))throw new IOException("Release");
-            long current=version(c.getPackageManager().getPackageInfo(c.getPackageName(),0)),best=current;
-            JSONArray assets=release.getJSONArray("assets");JSONObject asset=null;
-            for(int i=0;i<assets.length();i++){
-                JSONObject a=assets.getJSONObject(i);String file=a.getString("name");if(!file.matches("MOTE-[1-9][0-9]{0,9}\\.apk"))continue;
-                long code=Long.parseLong(file.substring(5,file.length()-4));if(code>best){asset=a;best=code;}
-            }
-            if(asset==null){forgetOffer(c);apk(c).delete();p.edit().remove("digest").remove("code").apply();status(c,ui.t("Новых обновлений нет","No newer update available"));return false;}
+            boolean beta=official&&p.getBoolean("beta",false);
+            JSONArray releases;
+            if(beta){
+                ByteArrayOutputStream data=new ByteArrayOutputStream();
+                get(name+"/releases?per_page=30","",data,2*1024*1024,false);
+                releases=new JSONArray(data.toString("UTF-8"));
+            }else releases=new JSONArray().put(json(name+"/releases/latest",token));
+            Candidate selected=select(releases,version(c.getPackageManager().getPackageInfo(c.getPackageName(),0)),beta);
+            if(selected==null){forgetOffer(c);apk(c).delete();p.edit().remove("digest").remove("code").apply();status(c,ui.t("Новых обновлений нет","No newer update available"));return false;}
+            JSONObject asset=selected.asset;long best=selected.code;
             long id=asset.getLong("id"),size=asset.getLong("size");String digest=asset.getString("digest");
             if(size<=0||size>LIMIT||id<=0||!digest.matches("sha256:[a-f0-9]{64}"))throw new IOException("Release metadata");
             if(apk(c).isFile()&&best==p.getLong("code",0)&&digest.equals(p.getString("digest",""))){
                 try{verify(c,apk(c),best,digest);forgetOffer(c);status(c,ui.t("Уже загружено: ","Already downloaded: ")+best);return true;}catch(IOException bad){apk(c).delete();}
             }
             if(!download){
-                if(!Thread.currentThread().isInterrupted()&&p.getBoolean("daily",false))offer(c,best,release.optString("tag_name"),size);
+                if(!Thread.currentThread().isInterrupted()&&p.getBoolean("daily",false))offer(c,best,selected.tag,size);
                 return false;
             }
             status(c,ui.t("Скачиваю обновление MOTE…","Downloading MOTE update…"));
@@ -199,7 +223,7 @@ final class Updates {
     }
     static void offer(Context c,long code,String tag,long size){
         Prefs ui=Prefs.get(c);SharedPreferences p=prefs(c);
-        String label=tag.matches("v?[0-9]{1,6}(\\.[0-9]{1,6}){1,3}")?tag:"#"+code;
+        String label=tag.matches("v?[0-9]{1,6}(\\.[0-9]{1,6}){1,3}(-build\\.[0-9]{1,10})?")?tag:"#"+code;
         String title=ui.t("Доступно обновление MOTE ","MOTE update available: ")+label;
         String text=android.text.format.Formatter.formatShortFileSize(c,size)+ui.t(" · MOTE скачает обновление и предложит установку."," · Download and confirm installation.");
         status(c,title+"\n"+text);

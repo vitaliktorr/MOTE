@@ -25,10 +25,18 @@ final class HomeBridge {
     }
     static File prepare(Context c,File root)throws IOException{
         Path exchange=dir(c);child(root.toPath(),"mote");
-        write(child(exchange,"bin").resolve("mote"),Prefs.read(c.getAssets().open("home/mote"),8192).replace("\r\n","\n"),true);
+        write(child(exchange,"bin").resolve("mote"),Prefs.read(c.getAssets().open("home/mote"),16384).replace("\r\n","\n"),true);
+        String guide=Prefs.read(c.getAssets().open("home/workbench.md"),16384);
+        write(exchange.resolve("guide.md"),guide,false);
+        try{
+            android.content.pm.PackageInfo info=c.getPackageManager().getPackageInfo(c.getPackageName(),0);
+            write(exchange.resolve("info.txt"),"MOTE "+info.versionName+" #"+Updates.version(info)+" Android API "+android.os.Build.VERSION.SDK_INT+" "+android.os.Build.SUPPORTED_ABIS[0]+"\n",false);
+        }catch(android.content.pm.PackageManager.NameNotFoundException e){throw new IOException(e);}
         Path dest=root.toPath();
-        for(String name:new String[]{"root",".config","opencode","skills","mote-home"})dest=child(dest,name);
-        dest=dest.resolve("SKILL.md");
+        for(String name:new String[]{"root",".config","opencode","skills"})dest=child(dest,name);
+        Path workbench=child(dest,"mote-workbench").resolve("SKILL.md");
+        if(!Files.exists(workbench,NOFOLLOW_LINKS))Files.write(workbench,guide.getBytes(StandardCharsets.UTF_8),StandardOpenOption.CREATE_NEW);
+        dest=child(dest,"mote-home").resolve("SKILL.md");
         if(!Files.exists(dest,NOFOLLOW_LINKS))Files.write(dest,Prefs.read(c.getAssets().open("home/SKILL.md"),8192).getBytes(StandardCharsets.UTF_8),StandardOpenOption.CREATE_NEW);
         return exchange.toFile();
     }
@@ -40,5 +48,8 @@ final class HomeBridge {
     }
     static void clear(Context c)throws IOException{
         for(String file:new String[]{"home.txt","apps.txt","draft","pending"})Files.deleteIfExists(dir(c).resolve(file));
+        try(DirectoryStream<Path> files=Files.newDirectoryStream(dir(c))){
+            for(Path file:files)if(file.getFileName().toString().matches("(data|event)-[a-z][a-z0-9_-]{0,23}")&&!Files.isDirectory(file,NOFOLLOW_LINKS))Files.deleteIfExists(file);
+        }
     }
 }

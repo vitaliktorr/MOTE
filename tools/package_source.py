@@ -1,10 +1,10 @@
 """Corresponding sources without local keys, binaries, caches, credentials or user data."""
 from pathlib import Path
 import zipfile
-from mote_version import VERSION
+from mote_version import TAG
 
 ROOT = Path(__file__).resolve().parents[1]
-dest = ROOT/f'dist/MobileTerminal-{VERSION}-source.zip'
+dest = ROOT/f'dist/MobileTerminal-{TAG[1:]}-source.zip'
 dest.parent.mkdir(exist_ok=True)
 with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED) as z:
     for folder in ('app','apps','third_party','tools','tests','docs'):

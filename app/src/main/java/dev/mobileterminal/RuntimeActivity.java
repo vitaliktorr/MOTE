@@ -54,7 +54,7 @@ public final class RuntimeActivity extends Activity {
     }
     private void launch(boolean openCode){
         try{
-            if(openCode&&!sessions.linuxActive())sessions.launch(this,"OpenCode","/bin/sh","-c","cd /root && exec /usr/local/bin/opencode --standalone");
+            if(openCode)sessions.openCode(this);
             else sessions.createLinux(this);
             Ui.open(this,TerminalActivity.class);
         }catch(Exception|LinkageError e){Ui.error(this,new IOException(e.getMessage(),e));}
@@ -71,7 +71,7 @@ public final class RuntimeActivity extends Activity {
     }
     private void refresh(){
         boolean active=sessions.linuxActive(),busy=RuntimePreparation.busy;
-        boolean runningAI=active&&sessions.list().stream().anyMatch(s->sessions.isLinux(s)&&"OpenCode".equals(s.mSessionName));
+        boolean runningAI=sessions.runningCode()!=null;
         String message="";installed=false;hasAI=false;occupied=false;
         try{
             installed=image!=null&&RootfsStore.prepared(getFilesDir(),image);

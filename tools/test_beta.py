@@ -24,7 +24,7 @@ def qr():
     shell('input','keyevent',4)
 
 assert b'ranchu' in shell('getprop','ro.hardware')
-home();tap('MOTE settings');assert 'MOTE version · 1.0.1 · beta' in tree()
+home();tap('MOTE settings');assert 'MOTE version · 1.0.1 · beta · #11' in tree()
 shell('pm','grant','dev.mobileterminal','android.permission.CAMERA')
 try:
     home();tap('All apps');tap('Scanner');assert 'Point the camera at the MOTE QR code' in tree()

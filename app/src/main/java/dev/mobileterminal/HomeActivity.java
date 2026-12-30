@@ -28,6 +28,7 @@ public final class HomeActivity extends Activity {
     private Prefs p;
     private HomeLayout layout;
     private HomeEditor editor;
+    private CodePanel panel;
     private Entry moving;
     private View ghost,highlight;
     private int sourcePage,edge;
@@ -73,7 +74,15 @@ public final class HomeActivity extends Activity {
         });monitor.start();
     }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(drawer!=null&&drawer.getVisibility()==View.VISIBLE)showDrawer(false);}
-    @Override protected void onPause(){generation++;cancelShortcut();if(editor!=null)editor.pause();if(widgets!=null)widgets.cancelMove();if(banner!=null)banner.detach();if(monitor!=null)monitor.stop();super.onPause();}
+    @Override protected void onPause(){generation++;cancelShortcut();if(panel!=null){panel.dismiss();panel=null;}if(editor!=null)editor.pause();if(widgets!=null){widgets.cancelMove();widgets.liveEnabled(false);}if(banner!=null)banner.detach();if(monitor!=null)monitor.stop();super.onPause();}
+    void openCodePanel(){
+        if(panel!=null&&panel.isShowing())return;
+        try{
+            panel=new CodePanel(this,TerminalSessions.INSTANCE.openCode(this));
+            panel.setOnDismissListener(d->{if(d==panel){panel=null;if(editor!=null)editor.review();}});
+            panel.show();
+        }catch(Exception|LinkageError e){Ui.error(this,new java.io.IOException(e.getMessage(),e));}
+    }
     @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus&&banner!=null)banner.removed(null);}
     @Override protected void onDestroy(){generation++;if(unlocked)unregisterReceiver(packages);worker.shutdownNow();icons.evictAll();super.onDestroy();}
     private LauncherIcon action(String icon,String label,Runnable task){
@@ -252,7 +261,10 @@ public final class HomeActivity extends Activity {
                 if(!pinned)showDrawer(false);
             }
             else if(i==1)editHome();
-            else if(i==share)ShareActivity.shortcut(this,item.id,layout.styles.optJSONObject(item.id));
+            else if(i==share){
+                boolean project=item.id.startsWith("run/")||item.id.startsWith("code/");
+                ShareActivity.shortcut(this,project?"folder/"+item.id.substring(item.id.indexOf('/')+1)+"/":item.id,project?null:layout.styles.optJSONObject(item.id));
+            }
             else if(i==2&&pinned&&editor!=null)editor.customize(item.id);
             else startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+item.intent.getComponent().getPackageName())));
         }).show();return true;
@@ -281,7 +293,7 @@ public final class HomeActivity extends Activity {
     }
     private View icon(Entry item,int accent){
         View icon;
-        if(item.local)icon=LauncherIcon.component(this,item.id.startsWith("folder/")?"projects":item.id.startsWith("file/")?"console":item.id,accent);
+        if(item.local)icon=LauncherIcon.component(this,item.id.startsWith("folder/")?"projects":item.id.startsWith("file/")?"console":item.id.startsWith("run/")?"terminal":item.id.startsWith("code/")?"ai":item.id,accent);
         else{
             ImageView v=new ImageView(this);Drawable.ConstantState state=icons.get(item.id);
             try{Drawable d=state==null?getPackageManager().getActivityIcon(item.intent.getComponent()):state.newDrawable(getResources());if(d.getConstantState()!=null)icons.put(item.id,d.getConstantState());v.setImageDrawable(d);}catch(Exception ignored){v.setImageDrawable(getPackageManager().getDefaultActivityIcon());}icon=v;
@@ -320,8 +332,13 @@ public final class HomeActivity extends Activity {
                 cancelShortcut();entries.clear();Map<String,String> names=new LinkedHashMap<>();
                 for(Entry entry:all){entries.put(entry.id,entry);names.put(entry.id,entry.name);}
                 for(String id:getPreferences(0).getStringSet("pins",Collections.emptySet())){
-                    if(id.startsWith("tile/")){
-                        String name=id.substring(5);names.put(id,name);
+                    if(id.startsWith("run/")||id.startsWith("code/")){
+                        String name=id.substring(id.indexOf('/')+1);names.put(id,name);
+                        Intent intent=new Intent(this,ProjectsActivity.class).putExtra("project",name).putExtra("task",id.startsWith("run/")?"run":"ai");
+                        entries.put(id,new Entry(name,id,intent,true));continue;
+                    }
+                    if(id.startsWith("tile/")||id.startsWith("web/")){
+                        String name=id.substring(id.indexOf('/')+1);names.put(id,name);
                         entries.put(id,new Entry(name,id,new Intent(this,PreviewActivity.class).putExtra("project",name).putExtra("confirm",true),true));continue;
                     }
                     if(!id.startsWith("file/")&&!id.startsWith("folder/"))continue;
@@ -353,6 +370,15 @@ public final class HomeActivity extends Activity {
         });
     }
     void editHome(){if(editor!=null)editor.manage();}
+    void extractSource(String name){
+        Ui.toast(this,p.t("Распаковка исходников…","Extracting source…"));
+        worker.execute(()->{
+            try(java.io.InputStream input=getAssets().open("mote-source.zip")){
+                new ProjectStore(new java.io.File(getFilesDir(),"projects")).importZip(name,input);
+                runOnUiThread(()->{if(!isDestroyed())Ui.toast(this,p.t("Проект создан: ","Project created: ")+name);});
+            }catch(Exception e){runOnUiThread(()->{if(!isDestroyed()&&!isFinishing()&&hasWindowFocus())Ui.error(this,e);});}
+        });
+    }
     long visibleShortcuts(){
         long mask=0;if(layout!=null)for(int i=0;i<capacity&&page*capacity+i<layout.slots.size();i++)
             if(!layout.slots.get(page*capacity+i).isEmpty())mask|=1L<<i;

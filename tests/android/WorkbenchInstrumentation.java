@@ -8,6 +8,8 @@ import java.io.*;
 import java.net.URL;
 import java.util.*;
 import java.util.concurrent.*;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class WorkbenchInstrumentation extends Instrumentation {
     private int checks;
@@ -142,6 +144,30 @@ public class WorkbenchInstrumentation extends Instrumentation {
         plan.parse("home\tmove\tai\t1\nhome\trename\tai\tCode\nhome\tcolor\tai\t#123456\ntheme\tset\tviolet\nwidget\tset\tclock\t2\t3\t2\t1\n");
         check(plan.layout.slots.get(0).equals("ai")&&plan.layout.label("ai","").equals("Code")&&plan.grid.getJSONArray(2).getInt(1)==9,"Draft effect");
         check(layout.slots.get(8).equals("ai")&&layout.styles.length()==0&&grid.getJSONArray(2).getInt(1)==12&&prefs.json.getString("theme").equals("orange"),"Preview isolation");
+        String spec="{\"title\":\"My Feed\",\"pages\":[\"{rows.0.price} USD\",\"{$count}\"],\"buttons\":[[\"More\",\"next\"]],\"url\":\"https://example.com/prices\"}";
+        HomePlan live=new HomePlan(layout,prefs,grid,names);
+        live.parse("live\tset\tprices\t2\t1\t"+spec+"\nconfig\tset\tkeyboardHeight\t42\nconfig\tset\textraKeys\tESC,TAB\nproject\tpin\tweb\tTool\nproject\tpin\tfile\tTool\tindex.html\nproject\tpin\trun\tTool\nproject\tpin\tcode\tTool\nproject\tpin\tfolder\tTool\n");
+        LiveSpec panel=LiveSpec.from(live.grid.getJSONArray(4));
+        check(panel.id.equals("prices")&&panel.seconds==300&&live.summary.toString().contains("https://example.com/prices"),"Feed review");
+        check(panel.render(0,LiveSpec.parse("{\"rows\":[{\"price\":95.7}]}"),Collections.emptyMap()).equals("95.7 USD"),"JSON feed lookup");
+        check(panel.render(1,null,Collections.singletonMap("$count","3")).equals("3"),"Local value");
+        check(live.settings.json.getInt("keyboardHeight")==42&&live.settings.json.getJSONArray("extraKeys").length()==2&&prefs.json.getInt("keyboardHeight")==36,"Keyboard preview");
+        check(live.layout.pins.contains("web/Tool")&&live.layout.pins.contains("file/Tool/index.html")&&!layout.pins.contains("web/Tool"),"Project shortcuts preview");
+        File scratchDir=new File(c.getCacheDir(),"pin-test-"+UUID.randomUUID());
+        try{
+            ProjectStore store=new ProjectStore(scratchDir);store.create("Tool");
+            try{live.validateProjects(store);throw new AssertionError("Missing index");}catch(IOException expected){checks++;}
+            store.write("Tool","index.html","<title>Fixt</title>");live.validateProjects(store);check(live.projects.size()==5,"All project shortcut kinds");
+        }finally{RootfsStore.deleteTree(scratchDir.toPath());}
+        HomePlan sources=new HomePlan(layout,prefs,grid,names);sources.parse("project\tsource\tCustom MOTE\n");check("Custom MOTE".equals(sources.source),"Source proposal");
+        HomePlan remove=new HomePlan(layout,prefs,live.grid,names);remove.parse("live\tremove\tprices\n");check(remove.grid.toString().equals(grid.toString()),"Panel removal");
+        for(String bad:new String[]{"project\tpin\tfile\tTool\t../other","project\tsource\t../private","config\tset\tcolumns\t8","config\tset\teco\t1","config\tset\tfoo\ttrue","live\tset\t../id\t1\t1\t"+spec,"live\tset\tx\t1\t1\t"+spec.replace("https:","http:"),"live\tset\tx\t1\t1\t"+spec.replace("example.com","localhost"),"live\tset\tx\t1\t1\t"+spec.replace("next","exec"),"live\tset\tx\t1\t1\t"+spec.replace("prices","prices?key=fixture"),"live\tset\tx\t1\t1\t"+spec.replace("My Feed","\\u0000")}){
+            try{new HomePlan(layout,prefs,grid,names).parse(bad);throw new AssertionError("Invalid workbench draft");}catch(IllegalArgumentException expected){checks++;}
+        }
+        JSONArray feed=new JSONArray();
+        for(int i:new int[]{12,9,11,10})feed.put(new JSONObject().put("draft",i==12).put("prerelease",i>=10).put("tag_name","v1.0.1").put("assets",new JSONArray().put(new JSONObject().put("name","MOTE-"+i+".apk"))));
+        check(Updates.select(feed,9,false)==null&&Updates.select(feed,8,false).code==9,"Stable excludes prereleases");
+        check(Updates.select(feed,10,true).code==11&&Updates.select(feed,11,true)==null,"Opt-in same version, newer build, no draft");
         for(String bad:new String[]{"home\tmove\tai\t0","home\tmove\tai\t99","home\tpin\tunknown","home\trename\tai\tFoo\u202eBar","theme\taccent\tbad","theme\tset\tred","widget\tset\tclock\t1\t1\t2\t1","widget\tset\tmonitor\t1\t1\t1\t1","exec\tsh\tcmd",String.join("\n",Collections.nCopies(49,"home\tpin\tai"))}){
             try{new HomePlan(layout,prefs,grid,names).parse(bad);throw new AssertionError("Invalid draft");}catch(IllegalArgumentException expected){checks++;}
         }
@@ -306,7 +332,7 @@ public class WorkbenchInstrumentation extends Instrumentation {
                         };
                         manager.project(c,name,"ai");
                     }catch(Exception e){throw new RuntimeException(e);}});
-                    boolean opened=tui.await(90,TimeUnit.SECONDS);boolean skill=false;
+                    boolean opened=tui.await(90,TimeUnit.SECONDS);boolean skill=false,workbench=false;
                     if(opened){
                         // Inspect autocomplete only. Never submit a model prompt.
                         runOnMainSync(()->manager.selected.write("@mote-ho"));
@@ -316,19 +342,57 @@ public class WorkbenchInstrumentation extends Instrumentation {
                             runOnMainSync(()->text[0]=manager.selected.getEmulator().getScreen().getTranscriptText());
                             skill=text[0].contains("mote-home")||text[0].contains("MOTE Home");
                         }while(!skill&&SystemClock.elapsedRealtime()<deadline);
+                        runOnMainSync(()->manager.selected.write("\177\177wo"));
+                        deadline=SystemClock.elapsedRealtime()+12000;
+                        do{
+                            SystemClock.sleep(150);
+                            runOnMainSync(()->text[0]=manager.selected.getEmulator().getScreen().getTranscriptText());
+                            workbench=text[0].contains("mote-workbench")||text[0].contains("MOTE Workbench");
+                        }while(!workbench&&SystemClock.elapsedRealtime()<deadline);
                     }
                     runOnMainSync(manager::stopLinux);
                     check(stopped.await(10,TimeUnit.SECONDS),"Project OpenCode exited");
                     runOnMainSync(()->{manager.runtimeListener=null;manager.close(manager.selected);});check(opened,"Project OpenCode TUI");check(skill,"Home skill in autocomplete");
+                    check(workbench,"Workbench skill in autocomplete");
                 }
             }
         }finally{RootfsStore.deleteTree(store.project(name).toPath());}
+    }
+    private void liveFixture(Context c)throws Exception{
+        check(Activation.ready(c)&&!OpenCodeProfile.available(c.getAssets()),"Disposable public build");
+        String name="WorkbenchFixture11";
+        ProjectStore store=new ProjectStore(new File(c.getFilesDir(),"projects"));
+        SharedPreferences home=c.getSharedPreferences("HomeActivity",0);
+        File project=store.project(name);
+        if(stage.equals("live-clean")){
+            check(!home.getBoolean("homeControl",false)&&!home.getStringSet("pins",Collections.emptySet()).contains("web/"+name),"Undo and disable first");
+            check(store.read(name,"README.md").equals("# "+name+"\n")&&store.read(name,"index.html").equals("<title>Fixture11</title>\n"),"Only remove owned test data");
+            RootfsStore.deleteTree(project.toPath());home.edit().remove("counter-sample11").commit();return;
+        }
+        check(home.getBoolean("homeControl",false)&&HomeBridge.pending(c)==null&&!project.exists(),"Clean enabled bridge");
+        String cmd="set -eu\nmote info | grep 'MOTE 1.0.1'\nmote guide | grep 'Interactive widgets'\n"
+            +"test -f ~/.config/opencode/skills/mote-workbench/SKILL.md\n"
+            +"mote project new WorkbenchFixture11 web\necho '<title>Fixture11</title>' > /projects/WorkbenchFixture11/index.html\n"
+            +"mote project list | grep WorkbenchFixture11\nmote project check WorkbenchFixture11\n"
+            +"mote project pin web WorkbenchFixture11\nmote config set keyboardHeight 41\n"
+            +"mote live data sample11 '{\"value\":42}'\nmote live set sample11 2 2 '{\"title\":\"TestPanel\",\"text\":\"{value} / {$count}\",\"source\":\"data\",\"buttons\":[[\"Add\",\"increment\"],[\"Code\",\"opencode\"]]}'\nmote apply\n";
+        TerminalSessions manager=TerminalSessions.INSTANCE;CountDownLatch exited=new CountDownLatch(1);
+        runOnMainSync(()->{try{manager.runtimeListener=()->{if(!manager.linuxActive())exited.countDown();};manager.launch(c,"Fixture","/bin/sh","-c",cmd);}catch(Exception e){throw new RuntimeException(e);}});
+        check(exited.await(15,TimeUnit.SECONDS),"Fixture shell timeout");
+        runOnMainSync(()->{manager.runtimeListener=null;check(manager.linuxExitStatus()==0,"CLI exit "+manager.linuxExitStatus()+" "+manager.selected.getEmulator().getScreen().getTranscriptText());manager.close(manager.selected);});
+        check(HomeBridge.pending(c).contains("TestPanel"),"Draft received");
     }
     @Override public void onStart(){
         Bundle result=new Bundle();Context c=getTargetContext();File work=new File(c.getCacheDir(),"link-test-"+UUID.randomUUID());
         Node host=new Node(),a=new Node(),b=new Node();ExecutorService pool=Executors.newCachedThreadPool();
         try{
             check(Build.HARDWARE.startsWith("ranchu"),"AVD");
+            if("live-fixture".equals(stage)||"live-clean".equals(stage)){liveFixture(c);result.putString("stream","PASS: "+stage+" "+checks);return;}
+            if("feed".equals(stage)){
+                Object quote=LiveWidget.fetch("https://api.coinbase.com/v2/prices/BTC-USD/spot");
+                check(((JSONObject)quote).getJSONObject("data").getDouble("amount")>0,"Public quote");
+                result.putString("stream","PASS: public HTTPS JSON feed");return;
+            }
             if("share".equals(stage)){sharing(c,work,pool);result.putString("stream","PASS: QR, TLS, source, projects and Home "+checks);return;}
             if("grid".equals(stage)){widgetGrid(c);result.putString("stream","PASS: widget grid "+checks);return;}
             if("shutdown".equals(stage)){stopForUpdate(c);result.putString("stream","PASS: update shutdown "+checks);return;}
@@ -366,9 +430,11 @@ public class WorkbenchInstrumentation extends Instrumentation {
                 }
                 result.putString("stream","PASS: "+stage);return;
             }
-            if("public".equals(stage)){
+            if("public".equals(stage)||"beta".equals(stage)){
                 check(Activation.ready(c)&&!Updates.prefs(c).contains("token")&&Updates.DEFAULT_REPO.equals(Updates.prefs(c).getString("repo","")),"Public channel only");
-                check(!Updates.check(c),"No higher version expected");
+                boolean old=Updates.prefs(c).getBoolean("beta",false);
+                try{Updates.prefs(c).edit().putBoolean("beta","beta".equals(stage)).commit();check(!Updates.check(c,false),"No higher version expected");}
+                finally{Updates.prefs(c).edit().putBoolean("beta",old).commit();}
                 String status=Updates.prefs(c).getString("status","");
                 check(status.equals(Prefs.get(c).t("Новых обновлений нет","No newer update available"))||status.equals(Prefs.get(c).t("Репозиторий доступен. Стабильный релиз не найден.","Repository accessible. No stable release found.")),"GitHub: "+status);
                 result.putString("stream","PASS: GitHub public endpoint: "+status);return;
