@@ -3,7 +3,10 @@ https://github.com/anomalyco/opencode/tree/v2.7.0
 https://registry.npmjs.org/@opencode/cli-linux-arm64/2.7.0
 https://registry.npmjs.org/@opencode/cli-linux-x64-baseline/2.7.0
 
-Neither OpenCode nor the npm packages are distributed in this APK. MOTE
+Included OpenCode icon (unmodified apple-touch-icon-v3.png):
+https://github.com/anomalyco/opencode/blob/09dfb83c19f82aed263d667acaa94343b61feee4/packages/ui/src/assets/favicon/apple-touch-icon-v3.png
+
+Neither the OpenCode executable nor the npm packages are distributed in this APK. MOTE
 checks the pinned archive and executable SHA-256 on explicit installation.
 See docs/OPENCODE.md in the corresponding source for details. The following
 license is the upstream project license; bundled components have their own

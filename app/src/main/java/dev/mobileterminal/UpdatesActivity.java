@@ -16,7 +16,6 @@ public final class UpdatesActivity extends Activity {
         LinearLayout body=Ui.scroll(this,p.t("Обновления MOTE","MOTE updates"));SharedPreferences saved=Updates.prefs(this);
         body.addView(Ui.text(this,"GitHub Releases",20,p.accent()));
         try{if(OpenCodeProfile.available(getAssets()))body.addView(Ui.text(this,p.t("Релизы GitHub не содержат личный ключ. Сначала запусти Debian с установленным OpenCode, чтобы профиль сохранился в Linux. После обновления и сброса Debian понадобится личный APK или повторная настройка.","GitHub releases omit the personal key. Run Debian with OpenCode installed first to keep your profile in Linux. Resetting Debian after updating will require manual setup or a personal build."),13,p.accent()));}catch(Exception ignored){}
-        body.addView(Ui.text(this,p.t("Для vitaliktorr/MOTE вход не нужен. Для другого закрытого репозитория укажи токен с правом Contents: Read-only.","No login required for vitaliktorr/MOTE. For another private repo, use a Contents: Read-only token."),13,Ui.MUTED));
         repo=Ui.edit(this,"owner/repo");repo.setSingleLine();repo.setText(saved.getString("repo",Updates.DEFAULT_REPO));body.addView(repo);
         token=Ui.edit(this,saved.contains("token")?p.t("Токен сохранён · замена","Token saved · replace"):"GitHub token");token.setSingleLine();token.setSaveEnabled(false);token.setImportantForAutofill(android.view.View.IMPORTANT_FOR_AUTOFILL_NO);token.setInputType(129);body.addView(token);
         repo.addTextChangedListener(new android.text.TextWatcher(){
@@ -25,7 +24,7 @@ public final class UpdatesActivity extends Activity {
             public void afterTextChanged(android.text.Editable s){tokenVisibility();}
         });tokenVisibility();
         daily=new Switch(this);daily.setText(p.t("Ежедневно · автообновление","Daily · auto-update"));daily.setTextColor(Ui.TEXT);daily.setChecked(saved.getBoolean("daily",false));body.addView(daily);
-        body.addView(Ui.text(this,p.t("Загрузка по любой сети. Расписание определяет Android. Автоустановка при простое на Android 12+, если разрешена системой. Иначе потребуется подтверждение. Перед установкой сохрани работу.","Downloads on any network. Android controls timing. Automatic install when idle on Android 12+ if allowed, otherwise confirm. Save work first."),13,Ui.MUTED));
+        body.addView(Ui.text(this,p.t("Загрузка по любой сети. Android может запросить подтверждение.","Downloads on any network. Android may ask for confirmation."),13,Ui.MUTED));
         body.addView(Ui.button(this,p.t("Сохранить","Save"),()->save()));
         body.addView(Ui.button(this,p.t("Проверить и скачать","Check and download"),()->{if(save())run(false);}));
         state=Ui.text(this,"",14,p.accent());body.addView(state);

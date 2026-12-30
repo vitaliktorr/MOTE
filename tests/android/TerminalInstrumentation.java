@@ -57,6 +57,7 @@ public class TerminalInstrumentation extends Instrumentation implements Terminal
         check(((TerminalSession)selected.get(manager)).getPid()==pid,"Same shell survives Activity recreation");
         command("printf 'RECREATED_%s\\n' OK\r","RECREATED_OK");
         final TerminalView view=(TerminalView)recreated.getCurrentFocus();
+        input(view,"printf 'ENTER_%s\\n' OK");click(recreated,"terminal ENTER");await("ENTER_OK");
         raw("PS1='KEYS_'PROMPT; printf 'CAT_%s\\n' MODIFIERS; cat -e\r","CAT_MODIFIERS");
         input(view,"SHIFT_");click(recreated,"terminal SHIFT");input(view,"ab\n");await("SHIFT_Ab$");
         click(recreated,"terminal CAPS");input(view,"caps_stay\n");await("CAPS_STAY");
@@ -75,7 +76,7 @@ public class TerminalInstrumentation extends Instrumentation implements Terminal
         dev.mobileterminal.Prefs defaults=dev.mobileterminal.Prefs.parse(dev.mobileterminal.Prefs.DEFAULT);
         check(defaults.json.getString("accent").equals("#FF8500"),"Saturated orange default");
         for(String theme:new String[]{"orange","green","cyan","violet","paper"}){org.json.JSONObject j=new org.json.JSONObject(dev.mobileterminal.Prefs.DEFAULT);j.put("theme",theme);check(dev.mobileterminal.Prefs.parse(j.toString()).json.getString("theme").equals(theme),"Theme accepted: "+theme);}
-        for(String wallpaper:new String[]{"none","grid","glow","image"}){org.json.JSONObject j=new org.json.JSONObject(dev.mobileterminal.Prefs.DEFAULT);j.put("wallpaper",wallpaper);check(dev.mobileterminal.Prefs.parse(j.toString()).json.getString("wallpaper").equals(wallpaper),"Wallpaper accepted: "+wallpaper);}
+        for(String wallpaper:new String[]{"system","none","grid","glow","image"}){org.json.JSONObject j=new org.json.JSONObject(dev.mobileterminal.Prefs.DEFAULT);j.put("wallpaper",wallpaper);check(dev.mobileterminal.Prefs.parse(j.toString()).json.getString("wallpaper").equals(wallpaper),"Wallpaper accepted: "+wallpaper);}
         for(int scale:new int[]{85,100,115,130}){org.json.JSONObject j=new org.json.JSONObject(dev.mobileterminal.Prefs.DEFAULT);j.put("fontScale",scale);check(dev.mobileterminal.Prefs.parse(j.toString()).json.getInt("fontScale")==scale,"Font scale accepted: "+scale);}
         for(String key:new String[]{"theme","wallpaper","fontScale"}){org.json.JSONObject j=new org.json.JSONObject(dev.mobileterminal.Prefs.DEFAULT);j.put(key,key.equals("fontScale")?999:"invalid");boolean rejected=false;try{dev.mobileterminal.Prefs.parse(j.toString());}catch(Exception expected){rejected=true;}check(rejected,"Reject invalid "+key);}
         wallpaperChecks();

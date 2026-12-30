@@ -50,43 +50,23 @@ def wait_text(*labels, seconds=60):
     raise AssertionError('Timed out waiting for '+str(labels))
 def runtime():
     call('shell','am','start','-n','dev.mobileterminal/.HomeActivity')
-    tap('Linux');top()
+    tap('Linux')
 
 runtime()
-if not any('ROOTFS PREPARED' in n.get('text','') or 'ROOTFS ПОДГОТОВЛЕН' in n.get('text','') for n in tree().iter('node')):
-    tap('Prepare rootfs…','Подготовить rootfs…')
-    wait_text('raw.githubusercontent.com')
-    tap('Download and verify','Скачать и проверить')
-    top();wait_text('ROOTFS PREPARED','ROOTFS ПОДГОТОВЛЕН',seconds=180)
+if find(('Install Linux','Установить Linux')) is not None:
+    assert find(('Install OpenCode','Установить OpenCode')) is None
+    (ROOT/'docs/screenshots/install.png').write_bytes(call('exec-out','screencap','-p'))
+    tap('Install Linux','Установить Linux')
+    wait_text('Open Linux','Открыть Linux',seconds=240)
+    print('PASS: Linux installed in one tap')
 if args.install_opencode:
-    labels=('Install OpenCode 2.7.0…','Установить OpenCode 2.7.0…')
-    for _ in range(5):
-        if find(labels,False) is not None:break
-        call('shell','input','swipe','500','800','500','400','200')
+    labels=('Install OpenCode','Установить OpenCode')
     if find(labels) is not None:
-        tap(*labels);wait_text('registry.npmjs.org');tap('Cancel','Отмена')
-        tap(*labels);wait_text('registry.npmjs.org');tap('Download and verify','Скачать и проверить')
-        top()
-        until=time.monotonic()+240
-        while time.monotonic()<until:
-            nodes=list(tree().iter('node'))
-            if any('error' in n.get('text','').lower() or 'ошибка' in n.get('text','').lower() for n in nodes):
-                raise AssertionError([n.get('text') for n in nodes])
-            if any(('Linux PTY:' in n.get('text','') and 'Operation:' not in n.get('text','') and 'Операция:' not in n.get('text','')) for n in nodes):break
-        else:raise AssertionError('OpenCode installation did not complete')
-        print('PASS: OpenCode consent, cancel and explicit download through UI')
-    for _ in range(6):
-        if any('opencode --standalone' in n.get('text','') for n in tree().iter('node')):break
-        call('shell','input','swipe','500','800','500','450','200')
-    else:raise AssertionError('Installed executable not detected')
-    assert find(labels) is None
+        tap(*labels);wait_text('Open OpenCode','Открыть OpenCode',seconds=300)
+        print('PASS: OpenCode installed in one tap')
+    assert find(('Open OpenCode','Открыть OpenCode')) is not None
     print('PASS: executable detected, existing path protected, no automatic launch')
-    top()
-tap('Start Linux PTY…','Запустить Linux PTY…')
-wait_text('Start Debian in PTY?','Запустить Debian в PTY?')
-tap('Cancel','Отмена')
-top();wait_text('Linux PTY: IDLE','Linux PTY: EXITED')
-tap('Start Linux PTY…','Запустить Linux PTY…');tap('Start','Запустить')
+tap('Open Linux','Открыть Linux')
 wait_text('Debian / Linux · PID')
 nodes=list(tree().iter('node'))
 status=next(n.get('text') for n in nodes if 'Debian / Linux · PID' in n.get('text',''))
@@ -97,13 +77,13 @@ try:
     # ASCII is intentionally entered through the actual TerminalView. Unicode
     # is covered separately by the real Debian instrumentation suite.
     call('shell','input','text',"'echo%sUI_DEBIAN%s>%s/projects/"+filename+"'")
-    call('shell','input','keyevent','66')
-    runtime();wait_text('Linux PTY: RUNNING')
-    tap('Open Linux PTY','Открыть Linux PTY');wait_text('PID '+pid)
-    runtime();tap('Stop Linux…','Остановить Linux…')
-    tap('Cancel','Отмена');top();wait_text('Linux PTY: RUNNING')
-    tap('Stop Linux…','Остановить Linux…');tap('Stop','Остановить')
-    top();wait_text('Linux PTY: EXITED',seconds=15)
+    tap('Enter')
+    runtime();wait_text('Resume terminal','Вернуться в терминал')
+    tap('Resume terminal','Вернуться в терминал');wait_text('PID '+pid)
+    runtime();tap('Stop Linux','Остановить Linux')
+    tap('Cancel','Отмена');wait_text('Resume terminal','Вернуться в терминал')
+    tap('Stop Linux','Остановить Linux');tap('Stop','Остановить')
+    wait_text('Open Linux','Открыть Linux',seconds=15)
     (ROOT/'docs/screenshots/linux-session.png').write_bytes(call('exec-out','screencap','-p'))
 finally:
     # Non-debuggable APK deliberately has no run-as access. Verify AFTER stop
@@ -112,4 +92,4 @@ finally:
                 'dev.mobileterminal.tests/.LinuxUiFixtureInstrumentation').decode('utf-8','replace')
     print(result)
     assert 'PASS:' in result and 'FAIL:' not in result
-print('PASS: real Linux UI consent/cancel/start, TerminalView input/project write, reopen same PID, stop/cancel/exit and project preservation')
+print('PASS: Linux UI, Enter, project write, reopen same PID, stop/cancel/exit and project preservation')

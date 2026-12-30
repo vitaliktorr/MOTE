@@ -7,7 +7,7 @@ glibc 2.36, coreutils env/mktemp/ln, dpkg/apt в Android 10 x86_64 эмулят�
 Доступен отдельный [OpenCode 2.7.0](OPENCODE.md); ARM64/Honor
 не проверены исполнением. Никаких модельных запросов или ключей провайдеров.
 
-Home → Linux → подготовить rootfs → отдельное подтверждение запуска.
+Home → Linux → Установить Linux → Открыть Linux. OpenCode устанавливается отдельно до запуска оболочки.
 Запуск не требует Termux, Docker, root, Shizuku или нового фонового сервиса.
 `TerminalSessions` — singleton приложения с **одним активным Linux** в общем
 лимите четырёх PTY. Открытие Home/Linux само ничего не скачивает/не запускает.

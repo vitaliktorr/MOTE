@@ -20,7 +20,7 @@ def hierarchy():
     call('shell','uiautomator','dump','/sdcard/mobileterminal-ui.xml')
     return ET.fromstring(call('exec-out','cat','/sdcard/mobileterminal-ui.xml'))
 def tap(text):
-    node=next(n for n in hierarchy().iter('node') if n.get('text')==text)
+    node=next(n for n in hierarchy().iter('node') if text in (n.get('text'),n.get('content-desc')))
     left,top,right,bottom=map(int,re.findall(r'\d+',node.get('bounds')))
     call('shell','input','tap',str((left+right)//2),str((top+bottom)//2))
 def type_with_ime():
@@ -30,13 +30,13 @@ def type_with_ime():
     density=int(re.search(rb'(\d+)',call('shell','wm','density')).group())/160
     top=height-256*density
     russian=False
-    for key in ('e','c','h','o','space','Caps','o','k','Caps','↵','e','c','h','o','space','EN','п','р','и','в','е','т','↵'):
+    for key in ('e','c','h','o','space','Caps','o','k','Caps','Enter','e','c','h','o','space','EN','п','р','и','в','е','т','Enter'):
         letters=['1234567890','йцукенгшщзхъ' if russian else 'qwertyuiop','фывапролджэ' if russian else 'asdfghjkl','ячсмитьбюё' if russian else 'zxcvbnm']
         rows=[[(x,1) for x in ('Esc','Tab','Ctrl','Alt','Shift','Caps','Del','Home')],
               [(x,1) for x in ('End','PgUp','PgDn','←','↓','↑','→')]]
         rows += [[(x,1) for x in line] for line in letters[:-1]]
         rows += [[('⇧',1.25)]+[(x,1) for x in letters[-1]]+[('⌫',1.25)],
-                 [('?123',1.1),('RU' if russian else 'EN',1.2),(',',.65),('space',3),('.',.65),('↵',1.3)]]
+                 [('?123',1.1),('RU' if russian else 'EN',1.2),(',',.65),('space',2.6),('.',.65),('Enter',1.7)]]
         y=top+3*density
         for index,row in enumerate(rows):
             row_height=(30 if index<2 else 38)*density
@@ -63,10 +63,13 @@ call('shell','input','keyevent','66')
 call('shell','ime','enable','dev.mobileterminal/.PocketIme')
 call('shell','ime','set','dev.mobileterminal/.PocketIme')
 call('shell','settings','put','secure','show_ime_with_hard_keyboard','1')
-tap('kbd')
+tap('Keyboard')
 hierarchy()
 if args.typing:
     type_with_ime()
     hierarchy()
 (dest/'terminal-keyboard.png').write_bytes(call('exec-out','screencap','-p'))
+if args.typing:
+    # Return the dedicated 720x1280 AVD to the English layout for the next run.
+    call('shell','input','tap','155','1235')
 print(dest)

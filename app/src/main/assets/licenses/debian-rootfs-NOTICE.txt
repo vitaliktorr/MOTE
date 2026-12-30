@@ -1,3 +1,7 @@
+Debian Open Use Logo (unchanged), Copyright (c) 1999 Software in the Public Interest, Inc.
+https://www.debian.org/logos/openlogo-nd-100.png
+CC BY-SA 3.0 Unported: https://creativecommons.org/licenses/by-sa/3.0/
+
 Optional Debian rootfs: bookworm-slim / debuerreotype 20261218 (0.18).
 Source: github.com/debuerreotype/docker-debian-artifacts (Docker Official Images source).
 No Docker daemon, Termux bootstrap or remote installer is used.

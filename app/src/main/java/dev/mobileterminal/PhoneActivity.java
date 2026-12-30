@@ -7,29 +7,61 @@ import android.net.Uri;
 import android.os.*;
 import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
-import android.view.WindowManager;
+import android.view.*;
 import android.widget.*;
 
 public final class PhoneActivity extends Activity {
     private Prefs p;
     private LinearLayout feed;
+    private float startX,startY;
+    private ScrollView scroll;
+    private boolean dismiss;
+    @Override public boolean dispatchTouchEvent(MotionEvent event){
+        float y=event.getY();
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN){startY=y;startX=event.getX();dismiss=scroll!=null&&!scroll.canScrollVertically(1);}
+        if(event.getActionMasked()==MotionEvent.ACTION_UP&&dismiss&&startY-y>Ui.dp(this,65)&&startY-y>Math.abs(startX-event.getX())*1.4){
+            MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancel);cancel.recycle();finish();return true;
+        }
+        return super.dispatchTouchEvent(event);
+    }
     private final Handler main=new Handler(Looper.getMainLooper());
     private final Runnable render=this::notifications;
     private final Runnable changed=()->{main.removeCallbacks(render);main.postDelayed(render,150);};
     private void open(Intent intent){try{startActivity(intent);}catch(Exception e){Ui.error(this,e);}}
     private void slider(LinearLayout body,String name,int value,int max,java.util.function.IntConsumer set){
-        TextView title=Ui.text(this,name+"  "+value+" / "+max,14,Ui.TEXT);body.addView(title);
-        SeekBar slider=new SeekBar(this);slider.setMax(max);slider.setProgress(value);body.addView(slider);
+        LinearLayout panel=Ui.panel(this);panel.setBackground(Ui.fill(this,Ui.tint(Ui.PANEL,Ui.TEXT,.05f),22));body.addView(panel);
+        TextView title=Ui.text(this,name+"   "+value+" / "+max,15,Ui.TEXT);
+        if(max!=255){title.setCompoundDrawables(Ui.icon(this,R.drawable.ic_volume_up,Ui.TEXT,22),null,null,null);title.setCompoundDrawablePadding(Ui.dp(this,10));}
+        panel.addView(title);SeekBar slider=new SeekBar(this);slider.setMax(max);slider.setProgress(value);
+        slider.setProgressTintList(android.content.res.ColorStateList.valueOf(p.accent()));slider.setThumbTintList(android.content.res.ColorStateList.valueOf(p.accent()));panel.addView(slider,-1,Ui.dp(this,40));
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
-            public void onProgressChanged(SeekBar s,int n,boolean user){title.setText(name+"  "+n+" / "+max);}
+            public void onProgressChanged(SeekBar s,int n,boolean user){title.setText(name+"   "+n+" / "+max);}
             public void onStartTrackingTouch(SeekBar s){}
             public void onStopTrackingTouch(SeekBar s){try{set.accept(s.getProgress());}catch(Exception e){Ui.error(PhoneActivity.this,e);}}
         });
     }
     @Override protected void onResume(){
         super.onResume();getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        p=Prefs.get(this);LinearLayout body=Ui.scroll(this,p.t("Телефон и уведомления","Phone and notifications"));
-        body.addView(Ui.text(this,Build.MODEL+" · Android "+Build.VERSION.RELEASE,16,p.accent()));
+        p=Prefs.get(this);LinearLayout root=Ui.column(this);Ui.insets(root);setContentView(root);
+        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);root.addView(header);
+        TextClock time=new TextClock(this);time.setFormat12Hour("HH:mm");time.setFormat24Hour("HH:mm");time.setTextSize(38);time.setTextColor(Ui.TEXT);header.addView(time);
+        TextClock date=new TextClock(this);date.setFormat12Hour("  EEE, d MMM");date.setFormat24Hour("  EEE, d MMM");date.setTextSize(16);date.setTextColor(p.accent());header.addView(date,new LinearLayout.LayoutParams(0,-2,1));
+        LauncherIcon settings=new LauncherIcon(this,"settings",Ui.TEXT,false);settings.setContentDescription(p.t("Настройки MOTE","MOTE settings"));settings.setOnClickListener(v->Ui.open(this,SettingsActivity.class));header.addView(settings,Ui.dp(this,48),Ui.dp(this,48));
+        scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));LinearLayout body=Ui.column(this);body.setPadding(0,Ui.dp(this,12),0,0);scroll.addView(body);
+        String[] names={"Wi-Fi","Bluetooth",p.t("Батарея","Battery"),"Android"};
+        String[] icons={"wifi","bt","battery","settings"};
+        String[] actions={Build.VERSION.SDK_INT>=29?Settings.Panel.ACTION_WIFI:Settings.ACTION_WIFI_SETTINGS,Settings.ACTION_BLUETOOTH_SETTINGS,Settings.ACTION_BATTERY_SAVER_SETTINGS,Settings.ACTION_SETTINGS};
+        LinearLayout row=null;
+        for(int i=0;i<names.length;i++){
+            if(i%2==0){row=new LinearLayout(this);body.addView(row);row.setPadding(0,0,0,Ui.dp(this,10));}
+            int idx=i;LinearLayout tile=new LinearLayout(this);tile.setGravity(Gravity.CENTER_VERTICAL);tile.setOnClickListener(v->open(new Intent(actions[idx])));
+            tile.setBackground(Ui.surface(this,Ui.tint(Ui.PANEL,Ui.TEXT,.07f),26));tile.setPadding(Ui.dp(this,10),0,Ui.dp(this,6),0);
+            LauncherIcon glyph=new LauncherIcon(this,icons[i],p.accent(),true);int pad=Ui.dp(this,8);glyph.setPadding(pad,pad,pad,pad);
+            tile.addView(glyph,Ui.dp(this,38),Ui.dp(this,38));
+            TextView name=Ui.text(this,names[i],15,Ui.TEXT);name.setPadding(Ui.dp(this,9),0,0,0);name.setSingleLine();name.setGravity(Gravity.CENTER_VERTICAL);
+            name.setAutoSizeTextTypeUniformWithConfiguration(11,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);tile.addView(name,new LinearLayout.LayoutParams(0,-1,1));
+            LinearLayout.LayoutParams cell=new LinearLayout.LayoutParams(0,Ui.dp(this,62),1);if(i%2==0)cell.rightMargin=Ui.dp(this,10);row.addView(tile,cell);
+        }
         AudioManager audio=getSystemService(AudioManager.class);
         slider(body,p.t("Медиа","Media"),audio.getStreamVolume(3),audio.getStreamMaxVolume(3),v->audio.setStreamVolume(3,v,0));
         ContentResolver cr=getContentResolver();
@@ -40,21 +72,15 @@ public final class PhoneActivity extends Activity {
             }));
             if(!auto)slider(body,p.t("Яркость","Brightness"),Settings.System.getInt(cr,Settings.System.SCREEN_BRIGHTNESS,128),255,v->Settings.System.putInt(cr,Settings.System.SCREEN_BRIGHTNESS,Math.max(5,v)));
         }else body.addView(Ui.button(this,p.t("Разрешить управление яркостью…","Allow brightness control…"),()->open(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,Uri.parse("package:"+getPackageName())))));
-        String[] names={"Wi-Fi","Bluetooth",p.t("Батарея","Battery"),p.t("Приложения","Apps"),p.t("Все настройки Android","All Android settings"),p.t("Настройки MOTE","MOTE settings")};
-        String[] actions={Build.VERSION.SDK_INT>=29?Settings.Panel.ACTION_WIFI:Settings.ACTION_WIFI_SETTINGS,Settings.ACTION_BLUETOOTH_SETTINGS,Settings.ACTION_BATTERY_SAVER_SETTINGS,Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS,Settings.ACTION_SETTINGS};
-        GridLayout grid=new GridLayout(this);grid.setColumnCount(2);body.addView(grid);
-        for(int i=0;i<names.length;i++){
-            final int idx=i;Button b=Ui.button(this,names[i],()->{if(idx==actions.length)Ui.open(this,SettingsActivity.class);else open(new Intent(actions[idx]));});
-            GridLayout.LayoutParams lp=new GridLayout.LayoutParams();lp.columnSpec=GridLayout.spec(GridLayout.UNDEFINED,1f);lp.width=0;lp.height=Ui.dp(this,53);grid.addView(b,lp);
-        }
-        body.addView(Ui.text(this,p.t("Уведомления","Notifications"),20,p.accent()));
-        body.addView(Ui.text(this,p.t("Доступ открывает MOTE содержимое уведомлений. Лента не сохраняется и не передаётся в Link или ИИ.","Access lets MOTE read notifications. The feed is never saved or sent to Link or AI."),12,Ui.MUTED));
-        body.addView(Ui.button(this,p.t("Управлять доступом…","Manage access…"),()->open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
+        TextView heading=Ui.text(this,p.t("Уведомления","Notifications"),20,p.accent());heading.setPadding(0,Ui.dp(this,18),0,Ui.dp(this,8));body.addView(heading);
         feed=new LinearLayout(this);feed.setOrientation(1);body.addView(feed);NotificationFeed.changed=changed;notifications();
+        body.addView(Ui.button(this,p.t("Доступ к уведомлениям","Notification access"),()->open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
+        body.addView(Ui.button(this,p.t("Приложения Android","Manage apps"),()->open(new Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS))));
+        LauncherIcon up=new LauncherIcon(this,"up",Ui.MUTED,false);up.setContentDescription(p.t("Закрыть","Close"));up.setOnClickListener(v->finish());root.addView(up,-1,Ui.dp(this,42));
     }
     private void notifications(){
         feed.removeAllViews();NotificationFeed listener=NotificationFeed.connected;
-        if(listener==null){feed.addView(Ui.text(this,p.t("Доступ не подключён","Listener disconnected"),14,Ui.MUTED));return;}
+        if(listener==null)return;
         try{
             StatusBarNotification[] items=listener.getActiveNotifications();
             if(items==null||items.length==0){feed.addView(Ui.text(this,p.t("Нет уведомлений","No notifications"),14,Ui.MUTED));return;}

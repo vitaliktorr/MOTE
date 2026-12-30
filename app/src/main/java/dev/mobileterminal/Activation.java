@@ -52,16 +52,16 @@ final class Activation {
         LinearLayout box=Ui.column(a);box.setGravity(Gravity.CENTER);scroll.addView(box);
         LinearLayout body=Ui.column(a);int width=Math.min(Ui.dp(a,350),a.getResources().getDisplayMetrics().widthPixels-Ui.dp(a,24));
         box.addView(body,new LinearLayout.LayoutParams(width,-2));
-        body.addView(Ui.text(a,"[ MOTE / 01 ]",16,p.accent()));
-        body.addView(Ui.text(a,p.t("Первый запуск","First launch"),25,Ui.TEXT));
-        status=Ui.text(a,p.t("Введи PIN из шести цифр","Enter your six-digit PIN"),14,Ui.MUTED);body.addView(status);
+        TextView title=Ui.text(a,"MOTE",32,Ui.TEXT);title.setGravity(Gravity.CENTER);title.setLetterSpacing(.08f);body.addView(title);
+        status=Ui.text(a,p.t("Введи PIN из шести цифр","Enter your six-digit PIN"),16,Ui.MUTED);status.setGravity(Gravity.CENTER);body.addView(status);
         dots=Ui.text(a,"",27,p.accent());dots.setGravity(Gravity.CENTER);dots.setPadding(0,Ui.dp(a,16),0,Ui.dp(a,16));body.addView(dots);draw();
         for(String keys:new String[]{"123","456","789","<0>"}){
             LinearLayout row=new LinearLayout(a);body.addView(row);
             for(char ch:keys.toCharArray()){
                 Button key=Ui.button(a,ch=='<'?"⌫":ch=='>'?"OK":String.valueOf(ch),()->press(ch));
                 key.setTextSize(20);key.setFilterTouchesWhenObscured(true);
-                if(ch=='>'){key.setBackgroundColor(p.accent());key.setTextColor(Ui.BG);}
+                key.setBackground(Ui.surface(a,ch=='>'?p.accent():Ui.tint(Ui.PANEL,Ui.TEXT,.06f),28));
+                if(ch=='>')key.setTextColor(Ui.BG);
                 LinearLayout.LayoutParams cell=new LinearLayout.LayoutParams(0,Ui.dp(a,55),1);int gap=Ui.dp(a,3);cell.setMargins(gap,gap,gap,gap);row.addView(key,cell);
             }
         }

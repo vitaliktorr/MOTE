@@ -16,7 +16,6 @@ public class ProjectsActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle b){b.putString("pending",pending);super.onSaveInstanceState(b);}
     private void render(){
         p=Prefs.get(this);LinearLayout body=Ui.scroll(this,p.t("Проекты","Projects"));if(store==null)return;
-        body.addView(Ui.text(this,p.t("Проекты отделены от Linux и настроек лаунчера. Экспортируй ZIP перед удалением приложения. Код проектов выполняется только по твоей команде; PRoot не является защитной песочницей.","Projects are separate from Linux and launcher settings. Export ZIPs before uninstalling. Project code runs only on your command; PRoot is not a security sandbox."),14,Ui.MUTED));
         body.addView(Ui.button(this,p.t("+ Новый проект","+ New project"),()->ask(false)));
         body.addView(Ui.button(this,p.t("Импортировать ZIP как новый проект","Import ZIP as new project"),()->ask(true)));
         for(String n:store.projects())body.addView(Ui.button(this,"▦  "+n,()->showProject(n)));
@@ -49,7 +48,7 @@ public class ProjectsActivity extends Activity {
         try{
             RootfsCatalog.Image image=RootfsCatalog.forAbi(android.os.Build.SUPPORTED_ABIS[0]);
             if(TerminalSessions.INSTANCE.linuxActive()||RuntimePreparation.busy||!RootfsStore.prepared(getFilesDir(),image)||(ai&&!OpenCodeStore.executable(getFilesDir(),image))){
-                new AlertDialog.Builder(this).setMessage(p.t("Подготовь Debian, для ИИ установи OpenCode. Перед запуском проекта останови текущую сессию Linux.","Prepare Debian, and install OpenCode for AI. Stop any active Linux session before opening a project.")).setPositiveButton("Linux",(d,w)->Ui.open(this,RuntimeActivity.class)).setNegativeButton(android.R.string.cancel,null).show();return;
+                Ui.open(this,RuntimeActivity.class);return;
             }
             if(action.equals("run")&&!store.resolve(n,"main.sh").isFile())throw new IOException("main.sh ?");
         }catch(Exception e){Ui.error(this,e);return;}

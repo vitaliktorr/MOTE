@@ -41,7 +41,7 @@ public class WorkbenchInstrumentation extends Instrumentation {
         }
     }
     private void screens(Context c)throws Exception{
-        for(Class<?> cls:new Class<?>[]{PhoneActivity.class,SettingsActivity.class,UpdatesActivity.class,LinkActivity.class,ModulesActivity.class,SessionsActivity.class}){
+        for(Class<?> cls:new Class<?>[]{PhoneActivity.class,SettingsActivity.class,UpdatesActivity.class,LinkActivity.class,RuntimeActivity.class,SessionsActivity.class}){
             Activity screen=startActivitySync(new Intent(c,cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));waitForIdleSync();
             check(screen!=null&&!screen.isFinishing(),"Screen "+cls.getSimpleName());runOnMainSync(screen::finish);waitForIdleSync();
         }
@@ -83,6 +83,20 @@ public class WorkbenchInstrumentation extends Instrumentation {
         Node host=new Node(),a=new Node(),b=new Node();ExecutorService pool=Executors.newCachedThreadPool();
         try{
             check(Build.HARDWARE.startsWith("ranchu"),"AVD");
+            if("empty-runtime".equals(stage)||"restore-runtime".equals(stage)){
+                check(!OpenCodeProfile.available(c.getAssets()),"Only the standard disposable test build");
+                File files=c.getFilesDir().getCanonicalFile(),saved=new File(files,"runtime-before-ui-test"),current=new File(files,"runtime");
+                if("empty-runtime".equals(stage)){
+                    check(!saved.exists()&&current.isDirectory()&&current.renameTo(saved),"Preserve original AVD runtime");
+                }else{
+                    check(saved.isDirectory()&&saved.getCanonicalFile().equals(saved),"Original runtime present");
+                    File temp=new File(c.getCacheDir(),"test-runtime-"+UUID.randomUUID());
+                    if(current.exists())check(current.renameTo(temp),"Move disposable install aside");
+                    check(saved.renameTo(current),"Restore original AVD runtime");
+                    if(temp.exists())RootfsStore.deleteTree(temp.toPath());
+                }
+                result.putString("stream","PASS: "+stage);return;
+            }
             if("public".equals(stage)){
                 check(Activation.ready(c)&&!Updates.prefs(c).contains("token")&&Updates.DEFAULT_REPO.equals(Updates.prefs(c).getString("repo","")),"Public channel only");
                 check(!Updates.check(c),"No higher version expected");

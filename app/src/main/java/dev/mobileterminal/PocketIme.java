@@ -34,14 +34,22 @@ public class PocketIme extends InputMethodService {
         }
         LinearLayout bottom=row();add(bottom,symbols?"ABC":"?123",1.1f,height,()->{symbols=!symbols;redraw();});
         Button lang=add(bottom,russian?"RU":"EN",1.2f,height,()->{russian=!russian;getSharedPreferences("ime",0).edit().putBoolean("ru",russian).apply();redraw();});lang.setContentDescription("RU/EN · hold to change keyboard");lang.setOnLongClickListener(v->{((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker();return true;});
-        add(bottom,",",.65f,height,()->type(","));add(bottom,"space",3,height,()->type(" "));add(bottom,".",.65f,height,()->type("."));add(bottom,"↵",1.3f,height,()->{
+        add(bottom,",",.65f,height,()->type(","));add(bottom,"space",2.6f,height,()->type(" "));add(bottom,".",.65f,height,()->type("."));Button enter=add(bottom,"Enter",1.7f,height,()->{
             InputConnection ic=getCurrentInputConnection();if(ic==null)return;EditorInfo info=getCurrentInputEditorInfo();int action=info.imeOptions&EditorInfo.IME_MASK_ACTION;
             if((info.imeOptions&EditorInfo.IME_FLAG_NO_ENTER_ACTION)==0&&action!=EditorInfo.IME_ACTION_NONE&&action!=EditorInfo.IME_ACTION_UNSPECIFIED)ic.performEditorAction(action);else send(KeyEvent.KEYCODE_ENTER);
-        });return root;
+        });enter.setTextSize(15);enter.setBackground(Ui.surface(this,prefs.accent(),16));enter.setTextColor(Ui.BG);return root;
     }
     private LinearLayout row(){LinearLayout r=new LinearLayout(this);r.setOrientation(0);root.addView(r,new LinearLayout.LayoutParams(-1,-2));return r;}
     private Button add(LinearLayout row,String label,float weight,int height,Runnable action){return add(row,label,"",weight,height,action);}
-    private Button add(LinearLayout row,String label,String key,float weight,int height,Runnable action){Button b=new Button(this);b.setText(label);b.setTypeface(android.graphics.Typeface.MONOSPACE);b.setAllCaps(false);b.setTextSize(height<=28?10:label.length()>3?10:16);boolean active=modifiers.active(key);b.setTextColor(active?Ui.BG:Ui.TEXT);b.setContentDescription(key.isEmpty()?label:key);b.setPadding(0,0,0,0);b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);b.setStateListAnimator(null);b.setBackground(Ui.keyBackground(this,active,prefs.accent()));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,Ui.dp(this,height),weight);lp.setMargins(Ui.dp(this,1),Ui.dp(this,1),Ui.dp(this,1),Ui.dp(this,1));row.addView(b,lp);b.setOnClickListener(v->action.run());return b;}
+    private Button add(LinearLayout row,String label,String key,float weight,int height,Runnable action){
+        Button b=new Button(this);b.setText(label);b.setTypeface(android.graphics.Typeface.DEFAULT);b.setAllCaps(false);
+        b.setSingleLine();b.setTextSize(height<=28||label.length()>3?12:18);boolean active=modifiers.active(key);
+        b.setTextColor(active?Ui.BG:Ui.TEXT);b.setContentDescription(key.isEmpty()?label:key);b.setPadding(0,0,0,0);
+        b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);b.setStateListAnimator(null);
+        b.setBackground(height==28&&!active?Ui.surface(this,Ui.PANEL,9):Ui.keyBackground(this,active,prefs.accent()));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,Ui.dp(this,height),weight);
+        lp.setMargins(Ui.dp(this,1.5f),Ui.dp(this,1),Ui.dp(this,1.5f),Ui.dp(this,1));row.addView(b,lp);b.setOnClickListener(v->action.run());return b;
+    }
     private void redraw(){setInputView(build());}
     private void stopRepeat(){if(repeat!=null)repeatHandler.removeCallbacks(repeat);repeat=null;}
     private void extra(String key){if(modifiers.toggle(key)){redraw();return;}switch(key){case "ESC":send(KeyEvent.KEYCODE_ESCAPE);return;case "TAB":send(KeyEvent.KEYCODE_TAB);return;case "LEFT":send(KeyEvent.KEYCODE_DPAD_LEFT);return;case "RIGHT":send(KeyEvent.KEYCODE_DPAD_RIGHT);return;case "UP":send(KeyEvent.KEYCODE_DPAD_UP);return;case "DOWN":send(KeyEvent.KEYCODE_DPAD_DOWN);return;case "HOME":send(KeyEvent.KEYCODE_MOVE_HOME);return;case "END":send(KeyEvent.KEYCODE_MOVE_END);return;case "PGUP":send(KeyEvent.KEYCODE_PAGE_UP);return;case "PGDN":send(KeyEvent.KEYCODE_PAGE_DOWN);return;case "DEL":send(KeyEvent.KEYCODE_FORWARD_DEL);return;default:type(key);}}

@@ -1,4 +1,4 @@
-"""Check Linux preparation/launch consent; never authorizes a download or launch."""
+"""Check two direct install actions. Never start a download or launch here."""
 import argparse
 import os
 from pathlib import Path
@@ -30,26 +30,11 @@ def visible(*labels):
 
 call('shell', 'am', 'start', '-n', 'dev.mobileterminal/.HomeActivity')
 tap('Linux')
-assert visible('Debian 12 / bookworm-slim / 20261218')
-ready=visible('ROOTFS PREPARED', 'ROOTFS ПОДГОТОВЛЕН')
-assert ready or visible('ROOTFS NOT PREPARED', 'ROOTFS НЕ ПОДГОТОВЛЕН')
-assert visible('PRoot and loader are packaged', 'PRoot и loader встроены')
-if ready:
-    assert visible('Linux PTY: IDLE', 'Linux PTY: EXITED')
-    # Start may be below the fold on smaller screens.
-    for _ in range(4):
-        if visible('Start Linux PTY…','Запустить Linux PTY…'):break
-        call('shell','input','swipe','500','750','500','550','450')
-    tap('Start Linux PTY…','Запустить Linux PTY…')
-    assert visible('Start Debian in PTY?', 'Запустить Debian в PTY?')
-else:
-    tap('Prepare rootfs…', 'Подготовить rootfs…')
-    assert visible('Preparation, not Linux launch', 'Подготовка, не запуск Linux')
-tap('Cancel', 'Отмена')
-if ready:
-    for _ in range(2):call('shell','input','swipe','500','350','500','850','150')
-    assert visible('Linux PTY: IDLE', 'Linux PTY: EXITED')
-else: assert visible('ROOTFS NOT PREPARED', 'ROOTFS НЕ ПОДГОТОВЛЕН')
+assert visible('Debian 12')
+ready=visible('Open Linux','Открыть Linux')
+assert ready or visible('Install Linux','Установить Linux')
+assert visible('Install OpenCode','Установить OpenCode','Open OpenCode','Открыть OpenCode')
+assert not visible('rootfs','SHA-256','presets','пресеты')
 dest = ROOT/'docs/screenshots/runtime.png'
 dest.write_bytes(call('exec-out', 'screencap', '-p'))
-print('PASS: actual runtime UI/consent checks (no download or launch authorized; '+('prepared rootfs' if ready else 'unprepared rootfs')+')')
+print('PASS: Linux UI, two direct actions, no downloads')

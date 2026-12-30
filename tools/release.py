@@ -34,8 +34,10 @@ def publish_with_gh(repo,dest,digest,size):
     if api('/commits/'+meta['default_branch'])['sha']!=sha:raise SystemExit('Default branch must match local HEAD')
     if api('/git/matching-refs/tags/'+tag):raise SystemExit('Check existing tags before publishing')
     slug='github.com/'+repo
+    notes=ROOT/'docs'/('release-'+VERSION+'.md')
+    changes=notes.read_text(encoding='utf-8').strip()+'\n\n' if notes.exists() else ''
     cli('gh','release','create',tag,'--repo',slug,'--draft','--target',sha,'--title','MOTE '+VERSION,
-        '--notes','Android 8+ · ARM64 / x86_64. Скачайте **'+dest.name+'**. При первом запуске нужен PIN владельца. Обновления: [cfg] → Обновления · GitHub.\n\n'+digest,str(dest))
+        '--notes',changes+'Android 8+ · ARM64 / x86_64. Скачайте **'+dest.name+'**. При первом запуске нужен PIN владельца. Обновления: Настройки MOTE → Обновления · GitHub.\n\n'+digest,str(dest))
     release=json.loads(cli('gh','release','view',tag,'--repo',slug,'--json','databaseId,isDraft,tagName,targetCommitish'))
     endpoint='/releases/'+str(int(release['databaseId']))
     draft=api(endpoint)

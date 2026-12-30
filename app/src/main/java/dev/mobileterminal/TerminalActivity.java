@@ -23,29 +23,40 @@ public class TerminalActivity extends Activity implements TerminalSessions.Liste
     private final KeyState modifiers=new KeyState();
     private final java.util.Map<String,Button> modifierButtons=new java.util.HashMap<>();
     @Override public void onCreate(Bundle state){
-        super.onCreate(state);p=Prefs.get(this);font=Math.round(14*p.json.optInt("fontScale",100)/100f);
-        LinearLayout root=Ui.page(this,p.t("терминал / PTY","terminal / PTY"));
+        super.onCreate(state);p=Prefs.get(this);font=Math.round(15*p.json.optInt("fontScale",100)/100f);
+        LinearLayout root=Ui.page(this,p.t("Терминал","Terminal"));
         root.setPadding(Ui.dp(this,6),root.getPaddingTop(),Ui.dp(this,6),root.getPaddingBottom());
         cwd=getFilesDir();
         try{String project=getIntent().getStringExtra("project");if(project!=null)cwd=new ProjectStore(new File(getFilesDir(),"projects")).project(project);}catch(Exception e){Ui.error(this,e);}
         LinearLayout sessionBar=new LinearLayout(this);sessionBar.setGravity(Gravity.CENTER_VERTICAL);
         status=Ui.text(this,"",11,Ui.MUTED);sessionBar.addView(status,new LinearLayout.LayoutParams(0,-2,1));
-        Button paste=Ui.button(this,"paste",()->paste());sessionBar.addView(paste,new LinearLayout.LayoutParams(Ui.dp(this,48),Ui.dp(this,30)));
-        Button keyboard=Ui.button(this,"kbd",()->keyboard());sessionBar.addView(keyboard,new LinearLayout.LayoutParams(Ui.dp(this,38),Ui.dp(this,30)));
-        Button options=Ui.button(this,"...",()->menu());options.setContentDescription(p.t("Меню терминала","Terminal menu"));sessionBar.addView(options,new LinearLayout.LayoutParams(Ui.dp(this,34),Ui.dp(this,30)));root.addView(sessionBar);
+        action(sessionBar,R.drawable.ic_content_paste,p.t("Вставить","Paste"),this::paste);
+        action(sessionBar,R.drawable.ic_keyboard,p.t("Клавиатура","Keyboard"),this::keyboard);
+        action(sessionBar,R.drawable.ic_more_horiz,p.t("Меню терминала","Terminal menu"),this::menu);root.addView(sessionBar);
         terminal=new TerminalView(this,null);terminal.setTerminalViewClient(new Input());
         terminal.setFocusable(true);terminal.setFocusableInTouchMode(true);
         terminal.setTextSize(Ui.dp(this,font));terminal.setTypeface(android.graphics.Typeface.MONOSPACE);
         terminal.setKeepScreenOn(false);terminal.setIsTerminalViewKeyLoggingEnabled(false);
         root.addView(terminal,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout keyPanel=new LinearLayout(this);keyPanel.setOrientation(1);
-        for(String[] row:new String[][]{{"ESC","TAB","CTRL","ALT","SHIFT","CAPS","DEL"},{"HOME","END","PGUP","PGDN","LEFT","DOWN","UP","RIGHT"}}){LinearLayout keys=new LinearLayout(this);for(String key:row)key(keys,key);keyPanel.addView(keys);}root.addView(keyPanel);
+        for(String[] row:new String[][]{{"ESC","TAB","CTRL","ALT","SHIFT","CAPS","DEL","ENTER"},{"HOME","END","PGUP","PGDN","LEFT","DOWN","UP","RIGHT"}}){LinearLayout keys=new LinearLayout(this);for(String key:row)key(keys,key);keyPanel.addView(keys);}root.addView(keyPanel);
         root.getViewTreeObserver().addOnGlobalLayoutListener(()->{android.graphics.Rect visible=new android.graphics.Rect();root.getWindowVisibleDisplayFrame(visible);android.util.DisplayMetrics metrics=new android.util.DisplayMetrics();getWindowManager().getDefaultDisplay().getMetrics(metrics);boolean imeVisible=metrics.heightPixels-visible.bottom>Ui.dp(this,100);String ime=android.provider.Settings.Secure.getString(getContentResolver(),android.provider.Settings.Secure.DEFAULT_INPUT_METHOD);int visibility=imeVisible&&ime!=null&&ime.startsWith(getPackageName()+"/")?View.GONE:View.VISIBLE;if(keyPanel.getVisibility()!=visibility)keyPanel.setVisibility(visibility);});
-        root.addView(Ui.text(this,p.t("Linux: запуск и остановка на экране Linux / фон: меню ...","Linux: start/stop on Linux screen / background: menu ..."),9,Ui.MUTED));
         if(state!=null){String handle=state.getString("session");for(TerminalSession s:manager.list())if(s.mHandle.equals(handle))manager.selected=s;}
         if(manager.selected==null||(state==null&&getIntent().getStringExtra("project")!=null))newSession();else attach();
     }
-    private void key(LinearLayout row,String key){Button b=Ui.button(this,KeyState.label(key),()->extra(key));b.setTextSize(10);b.setPadding(0,0,0,0);b.setFocusable(false);b.setContentDescription("terminal "+key);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,Ui.dp(this,28),1);lp.setMargins(Ui.dp(this,1),Ui.dp(this,1),Ui.dp(this,1),Ui.dp(this,1));row.addView(b,lp);if(java.util.Arrays.asList("CTRL","ALT","SHIFT","CAPS").contains(key))modifierButtons.put(key,b);}
+    private void action(LinearLayout row,int icon,String name,Runnable run){
+        ImageButton b=new ImageButton(this);b.setImageResource(icon);b.setColorFilter(Ui.TEXT);b.setContentDescription(name);
+        b.setBackground(Ui.surface(this,Ui.BG,24));b.setOnClickListener(v->run.run());row.addView(b,Ui.dp(this,46),Ui.dp(this,44));
+    }
+    private void key(LinearLayout row,String key){
+        boolean enter=key.equals("ENTER");Button b=Ui.button(this,KeyState.label(key),()->{
+            if(enter){terminal.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_ENTER));terminal.dispatchKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,KeyEvent.KEYCODE_ENTER));terminal.requestFocus();}
+            else extra(key);
+        });
+        b.setTextSize(key.length()<=2?16:12);b.setPadding(0,0,0,0);b.setSingleLine();b.setFocusable(false);b.setContentDescription("terminal "+key);
+        if(enter){b.setBackground(Ui.surface(this,p.accent(),16));b.setTextColor(Ui.BG);}
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,Ui.dp(this,38),enter?1.35f:1);lp.setMargins(Ui.dp(this,1),Ui.dp(this,1),Ui.dp(this,1),Ui.dp(this,1));row.addView(b,lp);if(java.util.Arrays.asList("CTRL","ALT","SHIFT","CAPS").contains(key))modifierButtons.put(key,b);
+    }
     private void refreshModifiers(){for(java.util.Map.Entry<String,Button> e:modifierButtons.entrySet()){boolean active=modifiers.active(e.getKey());e.getValue().setTextColor(active?Ui.BG:Ui.TEXT);e.getValue().setBackground(Ui.keyBackground(this,active,p.accent()));}}
     private void extra(String key){if(modifiers.toggle(key)){refreshModifiers();terminal.requestFocus();return;}int code;switch(key){case "ESC":code=KeyEvent.KEYCODE_ESCAPE;break;case "TAB":code=KeyEvent.KEYCODE_TAB;break;case "DEL":code=KeyEvent.KEYCODE_FORWARD_DEL;break;case "HOME":code=KeyEvent.KEYCODE_MOVE_HOME;break;case "END":code=KeyEvent.KEYCODE_MOVE_END;break;case "PGUP":code=KeyEvent.KEYCODE_PAGE_UP;break;case "PGDN":code=KeyEvent.KEYCODE_PAGE_DOWN;break;case "LEFT":code=KeyEvent.KEYCODE_DPAD_LEFT;break;case "RIGHT":code=KeyEvent.KEYCODE_DPAD_RIGHT;break;case "UP":code=KeyEvent.KEYCODE_DPAD_UP;break;case "DOWN":code=KeyEvent.KEYCODE_DPAD_DOWN;break;default:return;}long t=SystemClock.uptimeMillis();int meta=(modifiers.ctrl?KeyEvent.META_CTRL_ON|KeyEvent.META_CTRL_LEFT_ON:0)|(modifiers.alt?KeyEvent.META_ALT_ON|KeyEvent.META_ALT_LEFT_ON:0)|(modifiers.shift?KeyEvent.META_SHIFT_ON|KeyEvent.META_SHIFT_LEFT_ON:0);terminal.onKeyDown(code,new KeyEvent(t,t,KeyEvent.ACTION_DOWN,code,0,meta));terminal.onKeyUp(code,new KeyEvent(t,t,KeyEvent.ACTION_UP,code,0,meta));terminal.requestFocus();}
     private void send(String text){if(manager.selected!=null)manager.selected.write(text);}

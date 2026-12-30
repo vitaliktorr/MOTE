@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 public final class Prefs {
-    public static final String DEFAULT = "{\"version\":3,\"theme\":\"orange\",\"wallpaper\":\"none\",\"fontScale\":100,\"language\":\"auto\",\"columns\":4,\"accent\":\"#FF8500\",\"keyboardHeight\":36,\"extraKeys\":[\"ESC\",\"TAB\",\"CTRL\",\"ALT\",\"SHIFT\",\"CAPS\",\"DEL\",\"HOME\",\"END\",\"PGUP\",\"PGDN\",\"LEFT\",\"DOWN\",\"UP\",\"RIGHT\"]}";
+    public static final String DEFAULT = "{\"version\":3,\"theme\":\"orange\",\"wallpaper\":\"system\",\"fontScale\":100,\"language\":\"auto\",\"columns\":4,\"accent\":\"#FF8500\",\"keyboardHeight\":36,\"extraKeys\":[\"ESC\",\"TAB\",\"CTRL\",\"ALT\",\"SHIFT\",\"CAPS\",\"DEL\",\"HOME\",\"END\",\"PGUP\",\"PGDN\",\"LEFT\",\"DOWN\",\"UP\",\"RIGHT\"]}";
     public final JSONObject json;
     private Prefs(JSONObject j) { json = j; }
     public static Prefs parse(String text) throws Exception {
@@ -33,7 +33,7 @@ public final class Prefs {
         if(version<3&&j.getString("accent").equalsIgnoreCase("#D5A044"))j.put("accent","#FF8500");
         j.put("version",3);
         if(!Arrays.asList("orange","green","cyan","violet","paper").contains(j.getString("theme")))throw new IOException("Unknown theme");
-        if(!Arrays.asList("none","grid","glow","image").contains(j.getString("wallpaper")))throw new IOException("Unknown wallpaper");
+        if(!Arrays.asList("system","none","grid","glow","image").contains(j.getString("wallpaper")))throw new IOException("Unknown wallpaper");
         int scale=j.getInt("fontScale");if(scale<85||scale>130)throw new IOException("fontScale: 85–130");
         if (!Arrays.asList("auto", "ru", "en").contains(j.getString("language"))) throw new IOException("language: auto, ru, en");
         if (!j.getString("accent").matches("#[0-9a-fA-F]{6}")) throw new IOException("accent: #RRGGBB");
