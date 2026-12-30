@@ -24,8 +24,17 @@ public class PocketIme extends InputMethodService {
         Ui.configure(this);
         if(!Activation.ready(this))return Ui.button(this,prefs.t("Открой MOTE · Сменить клавиатуру","Open MOTE · Switch keyboard"),()->((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker());
         root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(Ui.BG);root.setPadding(Ui.dp(this,2),Ui.dp(this,3),Ui.dp(this,2),Ui.dp(this,3));
-        org.json.JSONArray keys=prefs.json.optJSONArray("extraKeys");int rows=(keys.length()+7)/8,perRow=(keys.length()+rows-1)/rows;LinearLayout extras=null;
-        for(int i=0;i<keys.length();i++){if(i%perRow==0)extras=row();String key=keys.optString(i);add(extras,KeyState.label(key),key,1,28,()->extra(key));}
+        if(modifiers.ctrl){
+            EditorInfo field=getCurrentInputEditorInfo();
+            boolean raw=field==null||(field.inputType&android.text.InputType.TYPE_MASK_CLASS)==android.text.InputType.TYPE_NULL;
+            root.addView(Ui.ctrlShortcuts(this,prefs,raw,this::send));
+        }
+        List<String> keys=extraKeys(prefs);int rows=(keys.size()+7)/8,perRow=(keys.size()+rows-1)/rows;LinearLayout extras=null;
+        for(int i=0;i<keys.size();i++){
+            if(i%perRow==0)extras=row();String key=keys.get(i);boolean enter=key.equals("ENTER");
+            Button button=add(extras,KeyState.label(key),key,enter?1.2f:1,28,()->{if(enter)send(KeyEvent.KEYCODE_ENTER);else extra(key);});
+            if(enter){button.setBackground(Ui.surface(this,Ui.tint(Ui.PANEL,prefs.accent(),.22f),9));button.setTextColor(prefs.accent());button.setTypeface(Ui.medium(this));}
+        }
         String[] lines=symbols?new String[]{"1234567890","!@#$%^&*()","[]{}<>/=+","\\|~`_:;\"'"}:russian?new String[]{"1234567890","йцукенгшщзхъ","фывапролджэ","ячсмитьбюё"}:new String[]{"1234567890","qwertyuiop","asdfghjkl","zxcvbnm"};
         int height=Math.min(prefs.json.optInt("keyboardHeight",36),Math.max(24,(getResources().getConfiguration().screenHeightDp/2-rows*30-10)/5));
         for(int n=0;n<lines.length;n++){LinearLayout line=row();if(n==lines.length-1)add(line,"⇧","SHIFT",1.25f,height,()->{modifiers.toggle("SHIFT");redraw();});
@@ -36,13 +45,20 @@ public class PocketIme extends InputMethodService {
         Button lang=add(bottom,russian?"RU":"EN",1.2f,height,()->{russian=!russian;getSharedPreferences("ime",0).edit().putBoolean("ru",russian).apply();redraw();});lang.setContentDescription("RU/EN · hold to change keyboard");lang.setOnLongClickListener(v->{((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker();return true;});
         add(bottom,",",.65f,height,()->type(","));add(bottom,"space",2.6f,height,()->type(" "));add(bottom,".",.65f,height,()->type("."));Button enter=add(bottom,"Enter",1.7f,height,()->{
             InputConnection ic=getCurrentInputConnection();if(ic==null)return;EditorInfo info=getCurrentInputEditorInfo();int action=info.imeOptions&EditorInfo.IME_MASK_ACTION;
-            if((info.imeOptions&EditorInfo.IME_FLAG_NO_ENTER_ACTION)==0&&action!=EditorInfo.IME_ACTION_NONE&&action!=EditorInfo.IME_ACTION_UNSPECIFIED)ic.performEditorAction(action);else send(KeyEvent.KEYCODE_ENTER);
+            if(modifiers.transientActive()||(info.imeOptions&EditorInfo.IME_FLAG_NO_ENTER_ACTION)!=0||action==EditorInfo.IME_ACTION_NONE||action==EditorInfo.IME_ACTION_UNSPECIFIED||!ic.performEditorAction(action))send(KeyEvent.KEYCODE_ENTER);
         });enter.setTextSize(15);enter.setBackground(Ui.surface(this,prefs.accent(),16));enter.setTextColor(Ui.BG);return root;
+    }
+    static List<String> extraKeys(Prefs prefs){
+        org.json.JSONArray configured=prefs.json.optJSONArray("extraKeys");List<String> keys=new ArrayList<>();
+        for(int i=0;i<configured.length();i++)keys.add(configured.optString(i));
+        // Add Enter to the previous default layout without overwriting custom rows or config.json.
+        if(keys.equals(Arrays.asList("ESC","TAB","CTRL","ALT","SHIFT","CAPS","DEL","HOME","END","PGUP","PGDN","LEFT","DOWN","UP","RIGHT")))keys.add(7,"ENTER");
+        return keys;
     }
     private LinearLayout row(){LinearLayout r=new LinearLayout(this);r.setOrientation(0);root.addView(r,new LinearLayout.LayoutParams(-1,-2));return r;}
     private Button add(LinearLayout row,String label,float weight,int height,Runnable action){return add(row,label,"",weight,height,action);}
     private Button add(LinearLayout row,String label,String key,float weight,int height,Runnable action){
-        Button b=new Button(this);b.setText(label);b.setTypeface(android.graphics.Typeface.DEFAULT);b.setAllCaps(false);
+        Button b=new Button(this);b.setText(label);b.setTypeface(Ui.regular(this));b.setAllCaps(false);
         b.setSingleLine();b.setTextSize(height<=28||label.length()>3?12:18);boolean active=modifiers.active(key);
         b.setTextColor(active?Ui.BG:Ui.TEXT);b.setContentDescription(key.isEmpty()?label:key);b.setPadding(0,0,0,0);
         b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);b.setStateListAnimator(null);

@@ -1,11 +1,16 @@
 <resources>
     <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:fontFamily">sans-serif</item>
+        <item name="android:fontFamily">@font/roboto</item>
+        <item name="android:alertDialogTheme">@style/MoteDialog</item>
         <item name="android:colorAccent">#FF8500</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:statusBarColor">#0C0D0D</item>
         <item name="android:navigationBarColor">#0C0D0D</item>
         <item name="android:windowBackground">#0C0D0D</item>
         <item name="android:windowActionModeOverlay">true</item>
+    </style>
+    <style name="MoteDialog" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:fontFamily">@font/roboto</item>
+        <item name="android:colorAccent">#FF8500</item>
     </style>
 </resources>

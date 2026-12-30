@@ -1,11 +1,7 @@
 package dev.mobileterminal;
 
-import android.security.keystore.*;
-import android.util.Base64;
 import java.io.*;
 import java.net.*;
-import java.security.*;
-import java.security.cert.X509Certificate;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
@@ -15,7 +11,7 @@ import javax.net.ssl.*;
 final class LinkGroup implements Closeable {
     interface Events {void changed();void received(String from,byte[] zip);void report(String result);}
     static final int MAX=4*1024*1024,PORT=43762;
-    private static final int COPY=1,SCAN=2,RESULT=3,COMPRESS=4,COMPRESSED=5;
+    private static final int COPY=1,SCAN=2,RESULT=3,COMPRESS=4,COMPRESSED=5,RENDER=6,TILE=7;
     private final Events events;
     final List<Peer> peers=new CopyOnWriteArrayList<>();
     private final Set<Socket> sockets=ConcurrentHashMap.newKeySet();
@@ -24,100 +20,98 @@ final class LinkGroup implements Closeable {
     volatile SSLServerSocket server;
     volatile boolean closed;
     volatile String invitation="";
-    LinkGroup(Events e){events=e;}
-    static String code(byte[] bytes){return Base64.encodeToString(bytes,Base64.NO_WRAP|Base64.NO_PADDING|Base64.URL_SAFE);}
-    static String pin(X509Certificate certificate)throws Exception{return code(MessageDigest.getInstance("SHA-256").digest(certificate.getEncoded()));}
-    static InetAddress local(String address)throws Exception{
-        if(!address.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}"))throw new IOException("IPv4");
-        byte[] bytes=new byte[4];int i=0;for(String s:address.split("\\.")){int v=Integer.parseInt(s);if(v>255)throw new IOException("IPv4");bytes[i++]=(byte)v;}
-        InetAddress ip=InetAddress.getByAddress(bytes);if(!ip.isSiteLocalAddress()&&!ip.isLoopbackAddress())throw new IOException("LAN IPv4");return ip;
-    }
-    void host(String ip)throws Exception{
-        InetAddress bind=local(ip);String alias="mote.link.tls";
-        KeyStore store=KeyStore.getInstance("AndroidKeyStore");store.load(null);
-        if(!store.containsAlias(alias)){
-            KeyPairGenerator gen=KeyPairGenerator.getInstance("EC","AndroidKeyStore");
-            gen.initialize(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_SIGN|KeyProperties.PURPOSE_VERIFY)
-                .setAlgorithmParameterSpec(new java.security.spec.ECGenParameterSpec("secp256r1")).setDigests(KeyProperties.DIGEST_NONE,KeyProperties.DIGEST_SHA256,KeyProperties.DIGEST_SHA384,KeyProperties.DIGEST_SHA512).build());gen.generateKeyPair();
+    private String prefix,secret;
+    private void rotate(){secret=LanTls.secret();invitation="coop2:"+prefix+secret;}
+    void remove(Peer peer){
+        synchronized(this){
+            if(closed||server==null||!peers.remove(peer))return;
+            rotate();
         }
-        X509Certificate cert=(X509Certificate)store.getCertificate(alias);
-        PrivateKey key=(PrivateKey)store.getKey(alias,null);
-        X509KeyManager manager=new X509KeyManager(){
-            public String chooseServerAlias(String type,Principal[] issuers,Socket socket){return "EC".equals(type)?alias:null;}
-            public String[] getServerAliases(String type,Principal[] issuers){return "EC".equals(type)?new String[]{alias}:null;}
-            public String chooseClientAlias(String[] types,Principal[] issuers,Socket socket){return null;}
-            public String[] getClientAliases(String type,Principal[] issuers){return null;}
-            public X509Certificate[] getCertificateChain(String name){return alias.equals(name)?new X509Certificate[]{cert}:null;}
-            public PrivateKey getPrivateKey(String name){return alias.equals(name)?key:null;}
-        };
-        SSLContext tls=SSLContext.getInstance("TLS");tls.init(new KeyManager[]{manager},null,null);
-        byte[] random=new byte[18];new SecureRandom().nextBytes(random);String secret=code(random);
-        server=(SSLServerSocket)tls.getServerSocketFactory().createServerSocket(PORT,5,bind);
-        server.setEnabledProtocols(new String[]{"TLSv1.2"});
-        if(closed){server.close();return;}
-        invitation=ip+"/"+pin(cert)+"/"+secret;events.changed();
+        events.changed();
+        try{peer.socket.close();}catch(IOException ignored){}
+    }
+    LinkGroup(Events e){events=e;}
+    void host(String ip)throws Exception{
+        LanTls tls=new LanTls(ip,PORT);server=tls.server;
+        synchronized(this){if(closed){server.close();return;}prefix=tls.prefix;rotate();}
+        events.changed();
         while(!closed){
             SSLSocket socket=(SSLSocket)server.accept();
             if(closed||!slots.tryAcquire()){socket.close();continue;}
-            new Thread(()->{try{connect(socket,secret,true);}catch(Exception ignored){}finally{slots.release();}},"link-member").start();
+            new Thread(()->{try{connect(socket,null,true);}catch(Exception ignored){}finally{slots.release();}},"link-member").start();
         }
     }
     void join(String invite)throws Exception{
-        String[] parts=invite.trim().split("/",-1);
-        if(parts.length!=3||!parts[1].matches("[a-zA-Z0-9_-]{43}")||!parts[2].matches("[a-zA-Z0-9_-]{24}"))throw new IOException("Invitation");
-        SSLContext tls=SSLContext.getInstance("TLS");tls.init(null,new TrustManager[]{new X509TrustManager(){
-            public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
-            public void checkClientTrusted(X509Certificate[] c,String a)throws java.security.cert.CertificateException{throw new java.security.cert.CertificateException();}
-            public void checkServerTrusted(X509Certificate[] c,String a)throws java.security.cert.CertificateException{
-                try{if(c.length>0&&parts[1].equals(pin(c[0])))return;}catch(Exception ignored){}throw new java.security.cert.CertificateException("Pin mismatch");
-            }
-        }},null);
-        try(SSLSocket socket=(SSLSocket)tls.getSocketFactory().createSocket()){
-            socket.connect(new InetSocketAddress(local(parts[0]),PORT),7000);connect(socket,parts[2],false);
+        String text=invite.trim();boolean modern=text.startsWith("coop2:");
+        String[] parts=(modern?text.substring(6):text).split("/",-1);
+        try(SSLSocket socket=LanTls.client(parts,PORT)){
+            connect(socket,parts[2]+(modern?"/2":""),false);
         }
     }
-    private void connect(SSLSocket socket,String secret,boolean host)throws Exception{
+    private void connect(SSLSocket socket,String token,boolean host)throws Exception{
         sockets.add(socket);Peer peer=null;
         try{
             if(closed)return;socket.setSoTimeout(10000);socket.startHandshake();
             DataInputStream in=new DataInputStream(new BufferedInputStream(socket.getInputStream()));
             DataOutputStream out=new DataOutputStream(new BufferedOutputStream(socket.getOutputStream()));
-            if(host){if(!secret.equals(in.readUTF()))throw new IOException("Invite");out.writeUTF("MOTE/1");out.flush();}
-            else{out.writeUTF(secret);out.flush();if(!"MOTE/1".equals(in.readUTF()))throw new IOException("Version");}
-            socket.setSoTimeout(0);peer=new Peer(socket,out,ids.incrementAndGet());peers.add(peer);events.changed();
-            while(!closed){
+            boolean modern;
+            if(host){
+                token=in.readUTF();modern=token.endsWith("/2");
+                synchronized(this){if(closed||!token.equals(modern?secret+"/2":secret))throw new IOException("Invite");}
+                out.writeUTF(modern?"MOTE/2":"MOTE/1");out.flush();
+            }else{modern=token.endsWith("/2");out.writeUTF(token);out.flush();if(!(modern?"MOTE/2":"MOTE/1").equals(in.readUTF()))throw new IOException("Version");}
+            socket.setSoTimeout(0);
+            synchronized(this){
+                if(closed||host&&!token.equals(modern?secret+"/2":secret))return;
+                peer=new Peer(socket,out,ids.incrementAndGet(),modern);peers.add(peer);
+            }
+            events.changed();
+            while(!closed&&peers.contains(peer)){
                 int type=in.readUnsignedByte();socket.setSoTimeout(20000);int id=in.readInt(),length=in.readInt();
-                if(length<0||length>(type==COPY?MAX:type==SCAN||type==COMPRESS?ProjectStore.MAX_FILE:type==COMPRESSED?ProjectStore.MAX_FILE+4096:12))throw new IOException("Size");
+                if(type==TILE||type==RENDER){
+                    if(!modern||host!=(type==TILE)||length!=(host?CoopRender.BYTES:1))throw new IOException("Tile");
+                }else if(length<0||length>(type==COPY?MAX:type==SCAN||type==COMPRESS?ProjectStore.MAX_FILE:type==COMPRESSED?ProjectStore.MAX_FILE+4096:12))throw new IOException("Size");
                 byte[] data=new byte[length];in.readFully(data);socket.setSoTimeout(0);
+                if(closed||!peers.contains(peer))return;
                 if(type==COPY)events.received(peer.name,data);
                 else if(type==SCAN&&!host){peer.send(RESULT,id,stats(data));peer.done++;events.changed();}
                 else if(type==COMPRESS&&!host){peer.send(COMPRESSED,id,LinkServer.compress(data));peer.done++;events.changed();}
-                else if(host&&(type==RESULT&&length==12||type==COMPRESSED)&&type==peer.responseType&&id==peer.pending){
-                    CompletableFuture<byte[]> pending=peer.reply;if(pending==null)throw new IOException("Expired");pending.complete(data);
+                else if(type==RENDER){peer.send(TILE,id,CoopRender.tile(data[0]&255));peer.done++;events.changed();}
+                else if(host&&(type==RESULT&&length==12||type==COMPRESSED||type==TILE)){
+                    peer.resolve(type,id,data);
                 }
                 else throw new IOException("Invalid message");
             }
         }finally{
-            if(peer!=null){peers.remove(peer);if(peer.reply!=null)peer.reply.completeExceptionally(new IOException("Disconnected"));events.changed();}
+            if(peer!=null){peers.remove(peer);CompletableFuture<byte[]> pending=peer.reply;if(pending!=null)pending.completeExceptionally(new IOException("Disconnected"));events.changed();}
             sockets.remove(socket);socket.close();
         }
     }
     static final class Peer {
         final Socket socket;final String name;final DataOutputStream out;
         volatile int done,pending,responseType;volatile CompletableFuture<byte[]> reply;
-        Peer(Socket s,DataOutputStream o,int id){socket=s;out=o;name="#"+id+" · "+s.getInetAddress().getHostAddress();}
+        final boolean modern;
+        Peer(Socket s,DataOutputStream o,int id,boolean modern){socket=s;out=o;name="#"+id+" · "+s.getInetAddress().getHostAddress();this.modern=modern;}
         synchronized void send(int type,int id,byte[] data)throws IOException{
             out.writeByte(type);out.writeInt(id);out.writeInt(data.length);out.write(data);out.flush();
         }
         private final Object requestLock=new Object();
+        private synchronized void resolve(int type,int id,byte[] data)throws IOException{
+            if(id<pending||id==pending&&reply==null)return; // A group job may have been cancelled mid-flight.
+            if(id!=pending||type!=responseType||reply==null)throw new IOException("Invalid response");
+            reply.complete(data);
+        }
         private byte[] request(int type,byte[] bytes)throws Exception{
             synchronized(requestLock){
-                responseType=type==SCAN?RESULT:COMPRESSED;reply=new CompletableFuture<>();
-                try{send(type,++pending,bytes);return reply.get(15,TimeUnit.SECONDS);}finally{reply=null;}
+                try{
+                    synchronized(this){responseType=type==SCAN?RESULT:type==RENDER?TILE:COMPRESSED;reply=new CompletableFuture<>();send(type,++pending,bytes);}
+                    return reply.get(15,TimeUnit.SECONDS);
+                }finally{synchronized(this){reply=null;}}
             }
         }
         byte[] analyze(byte[] bytes)throws Exception{return request(SCAN,bytes);}
         byte[] compress(byte[] bytes)throws Exception{return request(COMPRESS,bytes);}
+        byte[] render(int tile)throws Exception{return request(RENDER,new byte[]{(byte)tile});}
     }
     static int[] assign(int count,int[] percentages){
         int sum=0;for(int w:percentages){if(w<0||w>100)throw new IllegalArgumentException("0–100%");sum+=w;}
@@ -167,7 +161,7 @@ final class LinkGroup implements Closeable {
             public void write(int b)throws IOException{if(bytes.size()>=MAX)throw new IOException("ZIP > 4 MiB");out.write(b);}
         });target.send(COPY,0,bytes.toByteArray());
     }
-    public void close(){closed=true;invitation="";try{if(server!=null)server.close();}catch(IOException ignored){}
+    public void close(){synchronized(this){closed=true;invitation="";secret=null;peers.clear();}try{if(server!=null)server.close();}catch(IOException ignored){}
         for(Socket s:sockets)try{s.close();}catch(IOException ignored){}
     }
 }

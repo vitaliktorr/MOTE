@@ -23,14 +23,21 @@ public final class UpdatesActivity extends Activity {
             public void onTextChanged(CharSequence s,int start,int before,int count){}
             public void afterTextChanged(android.text.Editable s){tokenVisibility();}
         });tokenVisibility();
-        daily=new Switch(this);daily.setText(p.t("Ежедневно · автообновление","Daily · auto-update"));daily.setTextColor(Ui.TEXT);daily.setChecked(saved.getBoolean("daily",false));body.addView(daily);
-        body.addView(Ui.text(this,p.t("Загрузка по любой сети. Android может запросить подтверждение.","Downloads on any network. Android may ask for confirmation."),13,Ui.MUTED));
+        daily=new Switch(this);daily.setTypeface(Ui.regular(this));daily.setText(p.t("Сообщать об обновлениях","Notify me about updates"));daily.setTextColor(Ui.TEXT);daily.setChecked(saved.getBoolean("daily",false));body.addView(daily);
+        body.addView(Ui.text(this,p.t("Раз в день проверять MOTE и установленные приложения магазина. Скачивание только по нажатию.","Check MOTE and installed store apps daily. Download only on request."),14,Ui.MUTED));
         body.addView(Ui.button(this,p.t("Сохранить","Save"),()->save()));
+        body.addView(Ui.button(this,p.t("Уведомления Android","Android notifications"),()->{
+            boolean enabled=Updates.alertsEnabled(this);
+            try{startActivity(new Intent(enabled?Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS:Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID,Updates.CHANNEL));}catch(Exception e){Ui.error(this,e);}
+        }));
         body.addView(Ui.button(this,p.t("Проверить и скачать","Check and download"),()->{if(save())run(false);}));
         state=Ui.text(this,"",14,p.accent());body.addView(state);
         body.addView(Ui.button(this,p.t("Разрешение на установку…","Allow installs…"),()->{try{startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+getPackageName())));}catch(Exception e){Ui.error(this,e);}}));
         install=Ui.button(this,p.t("Установить обновление…","Install update…"),()->new AlertDialog.Builder(this).setMessage(p.t("MOTE перезапустится. Продолжить?","MOTE will restart. Continue?")).setPositiveButton("OK",(d,i)->run(true)).setNegativeButton(android.R.string.cancel,null).show());body.addView(install);
         body.addView(Ui.button(this,p.t("Сбросить настройки обновлений","Reset update settings"),()->{if(Updates.working.get())return;try{Updates.clear(this);recreate();}catch(Exception e){Ui.error(this,e);}}));
+        if(b==null&&Updates.DOWNLOAD.equals(getIntent().getAction())&&saved.getBoolean("daily",false)
+            &&saved.getString("repo","").equals(getIntent().getStringExtra("repo"))){getIntent().setAction(null);run(false);}
     }
     private void tokenVisibility(){
         boolean official=false;
@@ -46,9 +53,9 @@ public final class UpdatesActivity extends Activity {
         }catch(Exception e){Ui.toast(this,p.t("Проверь owner/repo, токен и расписание","Check owner/repo, token and schedule"));return false;}
     }
     private void run(boolean installing){
-        if(installing&&(!getPackageManager().canRequestPackageInstalls()||TerminalSessions.INSTANCE.linuxActive()||RuntimePreparation.busy||LinkActivity.active)){Ui.toast(this,p.t("Разреши установку, останови Linux и Link","Allow installs and stop Linux and Link"));return;}
+        if(installing&&(!getPackageManager().canRequestPackageInstalls()||TerminalSessions.INSTANCE.linuxActive()||RuntimePreparation.busy||LinkActivity.active)){Ui.toast(this,p.t("Разреши установку, останови Linux и Co-op","Allow installs and stop Linux and Co-op"));return;}
         if(!Updates.working.compareAndSet(false,true))return;refresh();
-        new Thread(()->{try{if(installing)Updates.install(this,false);else Updates.check(this);}catch(Exception e){Updates.status(this,p.t("Установка отклонена","Install refused"));}finally{Updates.working.set(false);runOnUiThread(this::refresh);}},"mote-update").start();
+        new Thread(()->{try{if(installing)Updates.install(this);else Updates.check(this);}catch(Exception e){Updates.status(this,p.t("Установка отклонена","Install refused"));}finally{Updates.working.set(false);runOnUiThread(this::refresh);}},"mote-update").start();
     }
     private void refresh(){SharedPreferences s=Updates.prefs(this);long last=s.getLong("checked",0);state.setText(Updates.working.get()?"…":(last==0?"":java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(last))+"\n")+s.getString("status",""));install.setEnabled(!Updates.working.get()&&Updates.apk(this).isFile());}
     @Override protected void onResume(){super.onResume();if(isFinishing())return;Updates.prefs(this).registerOnSharedPreferenceChangeListener(observer);refresh();}

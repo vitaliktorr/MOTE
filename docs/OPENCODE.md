@@ -19,7 +19,7 @@ MOTE размещает профиль в `/etc/opencode/opencode.json` (0600). 
 с UID приложения. Используй только доверенные проекты. Для пересборки после
 `tools/build.py` создай локальный `%LOCALAPPDATA%\MOTE\private\xingchi.key`
 из одной строки, запусти `python tools/personal_apk.py --java-home <JDK17>`
-и удали временный файл ключа. Результат: `%LOCALAPPDATA%\MOTE\private\MOTE-0.4.0-PRIVATE.apk`. Для перехода со своей локальной версии 0.3.0 можно использовать `--reuse-previous` без временного файла.
+и удали временный файл ключа. Результат: `%LOCALAPPDATA%\MOTE\private\MOTE-0.5.0-PRIVATE.apk`. Для перехода со своей локальной версии 0.4.1 можно использовать `--reuse-previous` без временного файла.
 Штатный `tools/build.py` этот файл не читает.
 
 Проверка конфигурации на AVD, без настоящего ключа и модельных запросов:

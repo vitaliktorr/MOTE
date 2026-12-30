@@ -30,10 +30,10 @@ def type_with_ime():
     density=int(re.search(rb'(\d+)',call('shell','wm','density')).group())/160
     top=height-256*density
     russian=False
-    for key in ('e','c','h','o','space','Caps','o','k','Caps','Enter','e','c','h','o','space','EN','п','р','и','в','е','т','Enter'):
+    for key in ('e','c','h','o','space','Caps','o','k','Caps','ENTER','e','c','h','o','space','EN','п','р','и','в','е','т','Enter'):
         letters=['1234567890','йцукенгшщзхъ' if russian else 'qwertyuiop','фывапролджэ' if russian else 'asdfghjkl','ячсмитьбюё' if russian else 'zxcvbnm']
-        rows=[[(x,1) for x in ('Esc','Tab','Ctrl','Alt','Shift','Caps','Del','Home')],
-              [(x,1) for x in ('End','PgUp','PgDn','←','↓','↑','→')]]
+        rows=[[(x,1) for x in ('Esc','Tab','Ctrl','Alt','Shift','Caps','Del')]+[('ENTER',1.2)],
+              [(x,1) for x in ('Home','End','PgUp','PgDn','←','↓','↑','→')]]
         rows += [[(x,1) for x in line] for line in letters[:-1]]
         rows += [[('⇧',1.25)]+[(x,1) for x in letters[-1]]+[('⌫',1.25)],
                  [('?123',1.1),('RU' if russian else 'EN',1.2),(',',.65),('space',2.6),('.',.65),('Enter',1.7)]]

@@ -20,7 +20,7 @@ public class SettingsActivity extends Activity {
         for(int icon:icons){
             Button b=(Button)parent.getChildAt(start);parent.removeViewAt(start);
             b.setGravity(android.view.Gravity.START|android.view.Gravity.CENTER_VERTICAL);
-            b.setTypeface(android.graphics.Typeface.DEFAULT);b.setMinimumHeight(Ui.dp(this,54));
+            b.setTypeface(Ui.regular(this));b.setMinimumHeight(Ui.dp(this,54));
             b.setPadding(Ui.dp(this,16),Ui.dp(this,10),Ui.dp(this,12),Ui.dp(this,10));
             b.setCompoundDrawables(Ui.icon(this,icon,p.accent(),22),null,Ui.icon(this,R.drawable.ic_chevron_right,Ui.MUTED,18),null);
             b.setCompoundDrawablePadding(Ui.dp(this,12));b.setBackground(Ui.surface(this,0,0));
@@ -38,6 +38,9 @@ public class SettingsActivity extends Activity {
         boolean eco=p.json.optBoolean("eco");
         body.addView(Ui.button(this,p.t("Монитор: ","Monitor: ")+(eco?p.t("при открытии","on open"):p.t("каждые 5 с","every 5s")),()->change("eco",!eco)));
         group(body,R.drawable.ic_notifications,R.drawable.ic_system_update_alt,R.drawable.ic_monitor_heart);
+        body.addView(Ui.button(this,p.t("Co-op · Совместные вычисления","Co-op · Shared computing"),()->startActivity(new Intent(this,LinkActivity.class).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))));
+        body.addView(Ui.button(this,p.t("Магазин приложений","App store"),()->Ui.open(this,StoreActivity.class)));
+        group(body,R.drawable.ic_link,R.drawable.ic_store);
         TextView appearance=Ui.text(this,p.t("Внешний вид","Appearance"),15,Ui.MUTED);appearance.setPadding(Ui.dp(this,12),Ui.dp(this,20),0,Ui.dp(this,10));body.addView(appearance);
         String[] themes={"orange","green","cyan","violet","paper"};String[] names={p.t("Яркий оранжевый","Vivid orange"),"Phosphor / Green","Ice / Cyan","Ultraviolet",p.t("Бумага / светлая","Paper / Light")};
         body.addView(Ui.button(this,p.t("Тема: ","Theme: ")+names[java.util.Arrays.asList(themes).indexOf(p.json.optString("theme"))],()->new AlertDialog.Builder(this).setTitle(p.t("Тема","Theme")).setSingleChoiceItems(names,java.util.Arrays.asList(themes).indexOf(p.json.optString("theme")),(d,i)->{try{p.json.put("theme",themes[i]);p.json.put("accent",new String[]{"#FF8500","#83FF48","#26DFFF","#B68AFF","#A84400"}[i]);p.save(this);d.dismiss();render();}catch(Exception e){Ui.error(this,e);}}).setNegativeButton(android.R.string.cancel,null).show()));
@@ -52,7 +55,7 @@ public class SettingsActivity extends Activity {
         body.addView(Ui.button(this,p.t("2. Выбрать клавиатуру","2. Select keyboard"),()->((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showInputMethodPicker()));
         body.addView(Ui.button(this,"Русский / English / Auto",()->new AlertDialog.Builder(this).setItems(new String[]{"Русский","English","Auto"},(d,i)->{try{p.json.put("language",new String[]{"ru","en","auto"}[i]);p.save(this);render();}catch(Exception e){Ui.error(this,e);}}).show()));
         TextView title=Ui.text(this,p.t("Настройка через JSON","Customize with JSON"),22,Ui.TEXT);title.setPadding(0,Ui.dp(this,20),0,Ui.dp(this,10));body.addView(title);
-        config=Ui.edit(this,"JSON");config.setTypeface(android.graphics.Typeface.MONOSPACE);config.setTextSize(13);config.setMinLines(10);config.setGravity(android.view.Gravity.TOP);config.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);try{config.setText(p.json.toString(2));}catch(Exception ignored){}body.addView(config);
+        config=Ui.edit(this,"JSON");config.setTypeface(Ui.mono(this));config.setTextSize(13);config.setMinLines(10);config.setGravity(android.view.Gravity.TOP);config.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);try{config.setText(p.json.toString(2));}catch(Exception ignored){}body.addView(config);
         body.addView(Ui.button(this,p.t("Проверить и сохранить","Validate and save"),()->apply(config.getText().toString())));
         body.addView(Ui.button(this,p.t("Импорт JSON","Import JSON"),()->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),1)));
         body.addView(Ui.button(this,p.t("Экспорт JSON","Export JSON"),()->{try{Prefs.parse(config.getText().toString());startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"mobileterminal-config.json"),2);}catch(Exception e){Ui.error(this,e);}}));
@@ -67,8 +70,8 @@ public class SettingsActivity extends Activity {
     private void apply(String raw){try{Prefs.parse(raw).save(this);render();Ui.toast(this,p.t("Сохранено","Saved"));}catch(Exception e){Ui.error(this,e);}}
     private void change(String key,Object value){try{p.json.put(key,value);p.save(this);render();}catch(Exception e){Ui.error(this,e);}}
     private void licenses(){
-        String[] files={"COPYING.GPL-3.0","LICENSE.Apache-2.0","PRoot.COPYING","talloc.LICENSE","libandroid-shmem.LICENSE","runtime-NOTICE.txt","debian-rootfs-NOTICE.txt","OpenCode-NOTICE.txt","Material-Icons-NOTICE.txt"};
-        String[] names={"Termux / GPLv3","Apache 2.0","PRoot / GPLv2 or later","talloc / LGPLv3 or later","android-shmem / BSD-3-Clause",p.t("Происхождение runtime и изменения","Runtime provenance and modifications"),p.t("Debian / происхождение и лицензии","Debian / provenance and licenses"),"OpenCode / MIT","Google Material Icons / Apache 2.0"};
+        String[] files={"COPYING.GPL-3.0","LICENSE.Apache-2.0","PRoot.COPYING","talloc.LICENSE","libandroid-shmem.LICENSE","runtime-NOTICE.txt","debian-rootfs-NOTICE.txt","OpenCode-NOTICE.txt","Material-Icons-NOTICE.txt","Roboto-OFL.txt","RobotoMono-OFL.txt"};
+        String[] names={"Termux / GPLv3","Apache 2.0","PRoot / GPLv2 or later","talloc / LGPLv3 or later","android-shmem / BSD-3-Clause",p.t("Происхождение runtime и изменения","Runtime provenance and modifications"),p.t("Debian / происхождение и лицензии","Debian / provenance and licenses"),"OpenCode / MIT","Google Material Icons / Apache 2.0","Roboto / OFL 1.1","Roboto Mono / OFL 1.1"};
         new AlertDialog.Builder(this).setTitle(p.t("Лицензии","Licenses")).setItems(names,(d,i)->license(files[i])).setNegativeButton(android.R.string.cancel,null).show();
     }
     private void license(String name){try{String text=Prefs.read(getAssets().open("licenses/"+name),65536);ScrollView scroll=new ScrollView(this);TextView label=Ui.text(this,text,12,Ui.TEXT);label.setTextIsSelectable(true);scroll.setBackgroundColor(Ui.BG);scroll.addView(label);new AlertDialog.Builder(this).setTitle(name).setView(scroll).setPositiveButton("OK",null).show();}catch(Exception e){Ui.error(this,e);}}

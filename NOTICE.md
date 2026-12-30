@@ -1,5 +1,7 @@
 # Происхождение и лицензии
 
+- [Roboto](https://github.com/google/fonts/tree/main/ofl/roboto) и [Roboto Mono](https://github.com/google/fonts/tree/main/ofl/robotomono), Google Fonts, SIL OFL 1.1. Неизменённые TTF с переменной насыщенностью. Уведомления и лицензии: `assets/licenses/Roboto-OFL.txt` и `assets/licenses/RobotoMono-OFL.txt`.
+
 - [Google Material Icons Round](https://github.com/google/material-design-icons/tree/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/src): Apache-2.0. Значки для элементов управления преобразованы из 24px SVG в Android VectorDrawable, цвет задаётся темой MOTE.
 
 - [Значок OpenCode](https://github.com/anomalyco/opencode/blob/09dfb83c19f82aed263d667acaa94343b61feee4/packages/ui/src/assets/favicon/apple-touch-icon-v3.png): исходный PNG из проекта OpenCode, MIT, © 2025 opencode. Файл `res/drawable-nodpi/opencode.png`.
@@ -22,7 +24,7 @@ Official Images. Он не встроен в APK/source ZIP и скачивае�
 
 Ранее изучалась публичная документация https://github.com/SimonSchubert/omalauncher для понимания архитектуры. Это справка, не зависимость или заявление о совместимости.
 
-Termux: https://github.com/termux/termux-app, tag `v0.118.0`, commit `6e2689f55295fa444be8ac8592c527c2c5ef3253`. Репозиторий распространяется по GPL-3.0-only с Apache-2.0 исключениями; исходные уведомления сохранены. Лицензии, происхождение и локальные изменения: `third_party/termux/PROVENANCE.md`. Полные тексты также включены в `assets/licenses` APK. Сборка с этими компонентами распространяется с соблюдением GPLv3; в GitHub Releases доступны соответствующие исходники по тегу версии, без ключа подписи. Локальный архив: `dist/MobileTerminal-0.4.0-source.zip`.
+Termux: https://github.com/termux/termux-app, tag `v0.118.0`, commit `6e2689f55295fa444be8ac8592c527c2c5ef3253`. Репозиторий распространяется по GPL-3.0-only с Apache-2.0 исключениями; исходные уведомления сохранены. Лицензии, происхождение и локальные изменения: `third_party/termux/PROVENANCE.md`. Полные тексты также включены в `assets/licenses` APK. Сборка с этими компонентами распространяется с соблюдением GPLv3; в GitHub Releases доступны соответствующие исходники по тегу версии, без ключа подписи. Локальный архив: `dist/MobileTerminal-0.5.0-source.zip`.
 
 JUnit 4.13.2 (EPL-1.0) и Hamcrest 1.3 (BSD-3-Clause) загружаются только для host-тестов, в APK и архив исходников не включены.
 

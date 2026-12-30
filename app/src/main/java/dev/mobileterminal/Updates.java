@@ -19,6 +19,8 @@ import javax.net.ssl.HttpsURLConnection;
 /** Public MOTE releases and optional private channels. Only the fixed API host receives authorization. */
 final class Updates {
     static final String DEFAULT_REPO="vitaliktorr/MOTE";
+    static final String CHANNEL="mote-releases";
+    static final String DOWNLOAD="dev.mobileterminal.DOWNLOAD_UPDATE";
     static final int LIMIT=64*1024*1024;
     static final String KEY="mote.github.read";
     static final java.util.concurrent.atomic.AtomicBoolean working=new java.util.concurrent.atomic.AtomicBoolean();
@@ -52,13 +54,18 @@ final class Updates {
             Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key(true));cipher.updateAAD(name.getBytes("UTF-8"));
             edit.putString("iv",Base64.encodeToString(cipher.getIV(),2)).putString("token",Base64.encodeToString(cipher.doFinal(token.getBytes("UTF-8")),2));
         }else if(!name.equals(p.getString("repo",""))||!p.contains("token"))throw new IOException("GitHub token");
-        if(!name.equals(p.getString("repo",""))){apk(c).delete();edit.remove("digest").remove("code").remove("status").remove("checked");}
+        boolean changed=!name.equals(p.getString("repo",""));
+        if(changed){apk(c).delete();edit.remove("digest").remove("code").remove("status").remove("checked");}
+        if(changed||!daily){edit.remove("offered");c.getSystemService(NotificationManager.class).cancel(702);}
+        if(!daily)AppCatalog.clearOffers(c);
         edit.putString("repo",name).putBoolean("daily",daily).apply();UpdateJob.schedule(c,daily);
     }
     static void clear(Context c)throws Exception{
+        AppCatalog.clearOffers(c);
         UpdateJob.schedule(c,false);prefs(c).edit().clear().apply();apk(c).delete();
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);ks.deleteEntry(KEY);
         c.getSystemService(NotificationManager.class).cancel(701);
+        c.getSystemService(NotificationManager.class).cancel(702);
     }
     private static String token(SharedPreferences p,String name)throws Exception{
         Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,key(false),new GCMParameterSpec(128,Base64.decode(p.getString("iv",""),2)));
@@ -93,6 +100,9 @@ final class Updates {
     static long version(PackageInfo p){return Build.VERSION.SDK_INT>=28?p.getLongVersionCode():p.versionCode;}
     private static android.content.pm.Signature[] signatures(PackageInfo p){return Build.VERSION.SDK_INT>=28&&p.signingInfo!=null?p.signingInfo.getApkContentsSigners():p.signatures;}
     static void verify(Context c,File file,long code,String digest)throws Exception{
+        verifyPackage(c,file,c.getPackageName(),code,digest);
+    }
+    static void verifyPackage(Context c,File file,String target,long code,String digest)throws Exception{
         if(!Files.isRegularFile(file.toPath(),LinkOption.NOFOLLOW_LINKS)||file.length()>LIMIT)throw new IOException("APK");
         MessageDigest sha=MessageDigest.getInstance("SHA-256");
         try(InputStream in=new FileInputStream(file)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)sha.update(b,0,n);}
@@ -101,9 +111,12 @@ final class Updates {
         // Android 10 archive parser only collects certificates with GET_SIGNATURES set.
         PackageManager pm=c.getPackageManager();int flags=PackageManager.GET_SIGNATURES|(Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:0);
         PackageInfo old=pm.getPackageInfo(c.getPackageName(),flags),next=pm.getPackageArchiveInfo(file.getPath(),flags);
-        if(next==null||!c.getPackageName().equals(next.packageName)||version(next)!=code||code<=version(old)||signatures(old)==null||signatures(old).length!=1||!Arrays.equals(signatures(old),signatures(next)))throw new IOException("APK identity");
+        if(next==null||!target.equals(next.packageName)||version(next)!=code||signatures(old)==null||signatures(old).length!=1||!Arrays.equals(signatures(old),signatures(next)))throw new IOException("APK identity");
+        try{PackageInfo installed=pm.getPackageInfo(target,flags);if(code<=version(installed)||!Arrays.equals(signatures(old),signatures(installed)))throw new IOException("APK identity");}
+        catch(PackageManager.NameNotFoundException absent){if(target.equals(c.getPackageName()))throw absent;}
     }
-    static boolean check(Context c){
+    static boolean check(Context c){return check(c,true);}
+    static boolean check(Context c,boolean download){
         SharedPreferences p=prefs(c);Prefs ui=Prefs.get(c);File part=null;
         try{
             String name=repo(p.getString("repo",""));
@@ -119,22 +132,27 @@ final class Updates {
                 JSONObject a=assets.getJSONObject(i);String file=a.getString("name");if(!file.matches("MOTE-[1-9][0-9]{0,9}\\.apk"))continue;
                 long code=Long.parseLong(file.substring(5,file.length()-4));if(code>best){asset=a;best=code;}
             }
-            if(asset==null){apk(c).delete();p.edit().remove("digest").remove("code").apply();status(c,ui.t("Новых обновлений нет","No newer update available"));return false;}
+            if(asset==null){forgetOffer(c);apk(c).delete();p.edit().remove("digest").remove("code").apply();status(c,ui.t("Новых обновлений нет","No newer update available"));return false;}
             long id=asset.getLong("id"),size=asset.getLong("size");String digest=asset.getString("digest");
             if(size<=0||size>LIMIT||id<=0||!digest.matches("sha256:[a-f0-9]{64}"))throw new IOException("Release metadata");
             if(apk(c).isFile()&&best==p.getLong("code",0)&&digest.equals(p.getString("digest",""))){
-                try{verify(c,apk(c),best,digest);status(c,ui.t("Уже загружено: ","Already downloaded: ")+best);return true;}catch(IOException bad){apk(c).delete();}
+                try{verify(c,apk(c),best,digest);forgetOffer(c);status(c,ui.t("Уже загружено: ","Already downloaded: ")+best);return true;}catch(IOException bad){apk(c).delete();}
+            }
+            if(!download){
+                if(!Thread.currentThread().isInterrupted()&&p.getBoolean("daily",false))offer(c,best,release.optString("tag_name"),size);
+                return false;
             }
             part=File.createTempFile("mote-",".apk",c.getNoBackupFilesDir());
             try(OutputStream out=new FileOutputStream(part)){get(name+"/releases/assets/"+id,token,out,(int)size,true);}
             if(part.length()!=size)throw new IOException("Size");verify(c,part,best,digest);
             if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
             Files.move(part.toPath(),apk(c).toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
-            p.edit().putLong("code",best).putString("digest",digest).apply();status(c,ui.t("Проверено, готово к установке: ","Verified and ready: ")+best);return true;
+            forgetOffer(c);p.edit().putLong("code",best).putString("digest",digest).apply();status(c,ui.t("Проверено, готово к установке: ","Verified and ready: ")+best);return true;
         }catch(Exception e){
             String s=String.valueOf(e.getMessage());
             switch(s){
                 case "No release":
+                    forgetOffer(c);
                     apk(c).delete();p.edit().remove("digest").remove("code").apply();
                     status(c,ui.t("Репозиторий доступен. Стабильный релиз не найден.","Repository accessible. No stable release found."));break;
                 case "Repository unavailable":status(c,ui.t("Репозиторий не найден или токен не имеет доступа (404)","Repository not found or token has no access (404)"));break;
@@ -146,21 +164,51 @@ final class Updates {
             return false;
         }finally{if(part!=null)part.delete();p.edit().putLong("checked",System.currentTimeMillis()).apply();}
     }
-    static void install(Context c,boolean background)throws Exception{
+    static void install(Context c)throws Exception{
         SharedPreferences p=prefs(c);File file=apk(c);verify(c,file,p.getLong("code",0),p.getString("digest",""));
+        submit(c,file,c.getPackageName());
+    }
+    static void submit(Context c,File file,String target)throws Exception{
         PackageInstaller installer=c.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params=new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
-        params.setAppPackageName(c.getPackageName());params.setSize(file.length());
-        if(Build.VERSION.SDK_INT>=31)params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+        params.setAppPackageName(target);params.setSize(file.length());
+        if(Build.VERSION.SDK_INT>=31)params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
         int id=installer.createSession(params);
         try(PackageInstaller.Session session=installer.openSession(id)){
             try(InputStream in=new FileInputStream(file);OutputStream out=session.openWrite("base.apk",0,file.length())){
                 byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);session.fsync(out);
             }
-            Intent result=new Intent(c,InstallResult.class).putExtra("background",background);
+            Intent result=new Intent(c,InstallResult.class).putExtra("background",false);
+            if(!target.equals(c.getPackageName()))result.putExtra("storeTarget",target);
             PendingIntent pi=PendingIntent.getBroadcast(c,id,result,PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=31?PendingIntent.FLAG_MUTABLE:0));
             session.commit(pi.getIntentSender());
         }catch(Exception e){installer.abandonSession(id);throw e;}
+    }
+    static void forgetOffer(Context c){
+        prefs(c).edit().remove("offered").apply();c.getSystemService(NotificationManager.class).cancel(702);
+    }
+    static boolean alertsEnabled(Context c){
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel(CHANNEL,Prefs.get(c).t("Обновления MOTE","MOTE updates"),NotificationManager.IMPORTANCE_HIGH));
+        return nm.areNotificationsEnabled()&&nm.getNotificationChannel(CHANNEL).getImportance()!=NotificationManager.IMPORTANCE_NONE;
+    }
+    static void offer(Context c,long code,String tag,long size){
+        Prefs ui=Prefs.get(c);SharedPreferences p=prefs(c);
+        String label=tag.matches("v?[0-9]{1,6}(\\.[0-9]{1,6}){1,3}")?tag:"#"+code;
+        String title=ui.t("Доступно обновление MOTE ","MOTE update available: ")+label;
+        String text=ui.t("Скачать обновление? ","Download update? ")+android.text.format.Formatter.formatShortFileSize(c,size);
+        status(c,title+"\n"+text);
+        if(!alertsEnabled(c)||p.getLong("offered",0)==code)return;
+        int flags=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
+        Intent view=new Intent(c,UpdatesActivity.class);
+        PendingIntent open=PendingIntent.getActivity(c,702,view,flags);
+        Intent request=new Intent(c,UpdatesActivity.class).setAction(DOWNLOAD).putExtra("repo",p.getString("repo",""));
+        PendingIntent download=PendingIntent.getActivity(c,703,request,flags);
+        Notification alert=new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.ic_system_update_alt)
+            .setContentTitle(title).setContentText(text).setContentIntent(open).setAutoCancel(true)
+            .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(c,R.drawable.ic_system_update_alt),ui.t("Скачать","Download"),download).build()).build();
+        c.getSystemService(NotificationManager.class).notify(702,alert);
+        p.edit().putLong("offered",code).apply();
     }
     static void notifyReady(Context c,Intent next){
         NotificationManager nm=c.getSystemService(NotificationManager.class);Prefs ui=Prefs.get(c);

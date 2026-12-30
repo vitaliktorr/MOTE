@@ -127,6 +127,7 @@ def main():
          '--min-api', '26', '--output', dex, classjar])
     with zipfile.ZipFile(unsigned, 'a', zipfile.ZIP_DEFLATED) as z:
         z.write(activation, 'assets/activation.bin')
+        z.write(ROOT/'apps/index.json','assets/apps.json')
         # Windows aapt2 can mix backslashes in nested asset local headers. Use POSIX ZIP paths.
         for file in (app / 'assets').rglob('*'):
             if file.is_file():

@@ -24,9 +24,9 @@ def shot(name):
 assert b'ranchu' in call('shell','getprop','ro.hardware')
 call('shell','am','start','-W','-n','dev.mobileterminal/.HomeActivity')
 home=tree();assert {'Linux','OpenCode','Terminal','Projects','All apps','MOTE settings','Phone','Camera'}<=home.keys()
-assert 'Search apps' not in home and 'Calendar' not in home and 'MOTE Link' not in home
+assert 'Search apps' not in home and 'Calendar' not in home and 'Co-op' not in home
 shot('home')
-swipe(True);drawer=tree();assert {'Search apps','Calendar','MOTE Link','Phone','Camera','Sessions'}<=drawer.keys() and 'Modules' not in drawer
+swipe(True);drawer=tree();assert {'Search apps','Calendar','Co-op','Store','Sessions'}<=drawer.keys() and 'Modules' not in drawer
 shot('drawer');swipe(False);assert 'All apps' in tree()
 swipe(False);assert {'Wi-Fi','Bluetooth','Notifications','Android','Notification access'}<=tree().keys()
 swipe(True);assert 'All apps' in tree()

@@ -57,13 +57,20 @@ with zipfile.ZipFile(jar,'w')as z:
 run([java/'java.exe','-cp',tools/'lib/d8.jar','com.android.tools.r8.D8','--lib',android,
      '--classpath',ROOT/'build/manual/classes.jar','--min-api','26','--output',dex,jar])
 if args.workbench:
+    for version in (1,2):
+        run([tools/'aapt2.exe','link','--manifest',ROOT/'tests/android/Fixture.xml','-I',android,
+             '--version-code',str(version),'--version-name','1.'+str(version-1),'-o',out/'fixture.apk'])
+        run([java/'java.exe','-jar',tools/'lib/apksigner.jar','sign','--ks',ROOT/'local-debug.jks','--ks-key-alias','pocket-debug',
+             '--ks-pass','pass:android','--key-pass','pass:android','--out',out/f'fixture-{version}.apk',out/'fixture.apk'])
     # Manifest-only package for offline signature/version checks. Never sent to PackageInstaller.
     run([tools/'aapt2.exe','link','--manifest',ROOT/'app/src/main/AndroidManifest.xml','-I',android,
          '--version-code',str(CODE+1),'--version-name',VERSION+'-test','-o',out/'probe.apk',ROOT/'build/manual/resources.zip'])
     run([java/'java.exe','-jar',tools/'lib/apksigner.jar','sign','--ks',ROOT/'local-debug.jks','--ks-key-alias','pocket-debug',
          '--ks-pass','pass:android','--key-pass','pass:android','--out',out/'probe-signed.apk',out/'probe.apk'])
 with zipfile.ZipFile(out/'unsigned.apk','a')as z:
-    if args.workbench:z.write(out/'probe-signed.apk','assets/probe.apk')
+    if args.workbench:
+        z.write(out/'probe-signed.apk','assets/probe.apk')
+        z.write(out/'fixture-2.apk','assets/fixture.apk')
     if args.xingchi_profile:
         from personal_apk import ASSET,profile
         z.writestr(ASSET,profile('invalid-offline-test-only'))
@@ -93,3 +100,11 @@ result=subprocess.run(list(map(str,adb+['shell','am','instrument','-w','-r',*opt
 print(result.stdout)
 if 'PASS:' not in result.stdout or 'FAIL:' in result.stdout:
     raise SystemExit('Android instrumentation failed')
+if args.workbench and not args.upgrade_before:
+    if b'package:' in subprocess.run(adb+['shell','pm','path','dev.mote.fixture'],capture_output=True).stdout:raise SystemExit('Unexpected existing fixture')
+    run(adb+['install',out/'fixture-1.apk'])
+    try:
+        result=subprocess.check_output(adb+['shell','am','instrument','-w','-r','-e','upgrade','catalog',component])
+        print(result.decode('utf8',errors='replace'))
+        if b'PASS:' not in result or b'FAIL:' in result:raise SystemExit('Catalog instrumentation failed')
+    finally:run(adb+['uninstall','dev.mote.fixture'])

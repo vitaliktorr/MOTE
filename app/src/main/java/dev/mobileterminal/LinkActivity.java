@@ -1,6 +1,8 @@
 package dev.mobileterminal;
 
 import android.app.*;
+import android.content.*;
+import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.widget.*;
 import java.io.*;
@@ -16,15 +18,23 @@ public final class LinkActivity extends Activity {
     private List<LinkGroup.Peer> members;
     private TextView state,report;private LinearLayout team;private boolean busy;
     private LinkServer server;private Button serverButton;private TextView serverStatus;
+    private int generation;private Button copy;private Bitmap saving;
     @Override public void onCreate(Bundle b){super.onCreate(b);p=Prefs.get(this);getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
         try{store=new ProjectStore(new File(getFilesDir(),"projects"));}catch(Exception e){Ui.error(this,e);return;}home();}
     private void home(){
-        LinearLayout body=Ui.scroll(this,"MOTE Link · LAN");
-        body.addView(Ui.text(this,p.t("Команда · 2–6 устройств","Team · 2–6 devices"),20,p.accent()));
-        body.addView(Ui.text(this,p.t("В одной локальной сети создай группу и передай приглашение доверенным участникам. Оно даёт доступ до закрытия группы. Оставь экран Link открытым. Задания: подсчёт строк, TODO и FIXME по файлам. Полученные копии открываются только как новые проекты. Удалённых команд нет.","Create a group on a shared LAN. Give the invite only to trusted members: it grants access until closed. Keep Link open. Jobs: count lines, TODO and FIXME by file. Copies import as new projects only. No remote commands."),14,Ui.TEXT));
-        body.addView(Ui.button(this,p.t("Создать группу","Create group"),this::chooseAddress));
-        EditText code=Ui.edit(this,p.t("Вставить приглашение","Paste invitation"));code.setSaveEnabled(false);code.setSingleLine();body.addView(code);
-        body.addView(Ui.button(this,p.t("Присоединиться","Join group"),()->start(false,code.getText().toString())));
+        LinearLayout body=Ui.scroll(this,"Co-op · MOTE Link");
+        body.addView(Ui.text(this,p.t("2–6 устройств · Wi-Fi · TLS","2–6 devices · Wi-Fi · TLS"),16,p.accent()));
+        body.addView(Ui.text(this,p.t("Подключи телефоны к одной сети и оставь Co-op открытым. Делите рендер, анализ проекта и сжатие данных. Память каждого телефона остаётся отдельной.","Keep Co-op open on phones sharing the same network. Split rendering, project analysis and compression. Each phone keeps its own memory."),15,Ui.TEXT));
+        LinearLayout host=card(body,p.t("Основной телефон","Main phone"));
+        host.addView(Ui.text(this,p.t("Выбери адрес Wi-Fi. Передай приглашение только своим участникам.","Choose the Wi-Fi address. Share the invite privately with trusted members."),14,Ui.MUTED));
+        Button create=Ui.button(this,p.t("Создать группу","Create group"),this::chooseAddress);create.setBackground(Ui.surface(this,p.accent(),12));create.setTextColor(Ui.BG);host.addView(create);
+        LinearLayout join=card(body,p.t("Второй телефон","Second phone"));
+        EditText code=Ui.edit(this,p.t("Вставить приглашение","Paste invitation"));code.setSaveEnabled(false);code.setSingleLine();code.setInputType(129);code.setImportantForAutofill(2);code.setBackground(Ui.fill(this,Ui.BG,12));join.addView(code);
+        Button enter=Ui.button(this,p.t("Присоединиться","Join group"),()->start(false,code.getText().toString()));enter.setBackground(Ui.surface(this,Ui.tint(Ui.PANEL,p.accent(),.18f),12));join.addView(enter);
+    }
+    private LinearLayout card(LinearLayout parent,String title){
+        LinearLayout box=Ui.panel(this);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=Ui.dp(this,14);parent.addView(box,lp);
+        TextView heading=Ui.text(this,title,19,Ui.TEXT);heading.setPadding(0,0,0,Ui.dp(this,8));box.addView(heading);return box;
     }
     private void chooseAddress(){
         try{ArrayList<String> ips=new ArrayList<>();for(NetworkInterface n:Collections.list(NetworkInterface.getNetworkInterfaces()))for(InetAddress ip:Collections.list(n.getInetAddresses()))if(ip instanceof Inet4Address&&ip.isSiteLocalAddress())ips.add(ip.getHostAddress());
@@ -33,35 +43,80 @@ public final class LinkActivity extends Activity {
         }catch(Exception e){Ui.error(this,e);}
     }
     private void start(boolean host,String value){
-        if(group!=null)return;active=true;
+        if(group!=null)return;active=true;int session=++generation;
         LinkGroup g=new LinkGroup(new LinkGroup.Events(){
-            public void changed(){runOnUiThread(()->{if(group!=null)refresh();});}
-            public void report(String text){runOnUiThread(()->{if(group!=null)report.setText(text);});}
-            public void received(String from,byte[] zip){if(incoming.compareAndSet(false,true))runOnUiThread(()->receive(from,zip));}
+            public void changed(){runOnUiThread(()->{if(session==generation)refresh();});}
+            public void report(String text){runOnUiThread(()->{if(session==generation)report.setText(text);});}
+            public void received(String from,byte[] zip){if(incoming.compareAndSet(false,true))runOnUiThread(()->{if(session==generation)receive(from,zip);else incoming.set(false);});}
         });group=g;
-        LinearLayout body=Ui.scroll(this,"MOTE Link · "+(host?"Host":"Peer"));
-        state=Ui.text(this,"…",13,p.accent());state.setTextIsSelectable(true);body.addView(state);
-        if(host)body.addView(Ui.text(this,p.t("Выдели и скопируй приглашение. Укажи доли по числу файлов, в сумме 100%. Это не лимит CPU.","Select and copy the invite. File shares must add up to 100%. These are not CPU limits."),13,Ui.MUTED));
-        team=Ui.column(this);body.addView(team);
+        LinearLayout body=Ui.scroll(this,"Co-op · "+(host?p.t("Ведущий","Host"):p.t("Участник","Peer")));
+        state=Ui.text(this,p.t("Подключение…","Connecting…"),16,p.accent());body.addView(state);
+        Button leave=Ui.button(this,host?p.t("Закрыть группу","Close group"):p.t("Отключиться","Disconnect"),this::disconnect);
+        leave.setTextColor(Ui.BG==0xffeeeade?0xffa53016:0xffffae9c);body.addView(leave);
         if(host){
+            copy=Ui.button(this,p.t("Скопировать приглашение","Copy invitation"),()->{
+                String invite=g.invitation;if(invite.isEmpty())return;
+                ClipData clip=ClipData.newPlainText("Co-op",invite);android.os.PersistableBundle extras=new android.os.PersistableBundle();extras.putBoolean("android.content.extra.IS_SENSITIVE",true);clip.getDescription().setExtras(extras);
+                getSystemService(ClipboardManager.class).setPrimaryClip(clip);Ui.toast(this,p.t("Скопировано. Передай лично и очисти буфер.","Copied. Share privately and clear your clipboard."));
+            });copy.setEnabled(false);body.addView(copy);
+            body.addView(Ui.text(this,p.t("Укажи доли заданий в процентах. Сумма — 100%.","Set task shares in percent. Total: 100%."),14,Ui.MUTED));
+        }
+        team=Ui.column(this);team.setPadding(0,0,0,0);body.addView(team);
+        report=Ui.text(this,"",14,Ui.TEXT);body.addView(report);
+        if(host){
+            body.addView(Ui.button(this,p.t("Совместный рендер · PNG","Render together · PNG"),this::renderImage));
             body.addView(Ui.button(this,p.t("Распределить анализ проекта…","Distribute project analysis…"),()->pick(true)));
             serverButton=Ui.button(this,p.t("Веб-сервер группы…","Team web server…"),this::serve);body.addView(serverButton);
             serverStatus=Ui.text(this,"",14,p.accent());body.addView(serverStatus);
         }
         body.addView(Ui.button(this,p.t("Отправить копию проекта…","Send project copy…"),()->pick(false)));
-        body.addView(Ui.button(this,p.t("Отключиться","Disconnect"),this::disconnect));report=Ui.text(this,"",14,Ui.TEXT);body.addView(report);
         new Thread(()->{try{if(host)g.host(value);else g.join(value);}catch(Exception ignored){}finally{runOnUiThread(()->{if(group==g){disconnect();Ui.toast(this,p.t("Соединение закрыто. Проверь сеть и приглашение.","Connection closed. Check network and invite."));}});}},"link").start();
     }
     private void refresh(){
-        boolean host=group.server!=null;state.setText((host?group.invitation+"\n":"")+"TLS · "+group.peers.size()+ (host?" / 5":" / 1"));
+        boolean host=group.server!=null;
+        state.setText(host?"TLS · "+group.server.getInetAddress().getHostAddress()+" · "+group.peers.size()+" / 5":p.t("Соединение по TLS","Connected via TLS"));
+        if(host)copy.setEnabled(!group.invitation.isEmpty());
         if(host&&members!=null&&members.equals(group.peers))return;
         if(server!=null)stopServer();
         members=new ArrayList<>(group.peers);team.removeAllViews();weights.clear();int size=members.size()+1;
         for(int i=host?0:1;i<size;i++){
-            LinkGroup.Peer peer=i==0?null:members.get(i-1);String title=i==0?"Host":peer.name;
-            team.addView(Ui.text(this,title+(host?" · %":" · "+peer.done+" files"),14,Ui.TEXT));
-            if(host){EditText w=Ui.edit(this,"%");w.setInputType(2);w.setText(String.valueOf(100/size+(i==0?100%size:0)));team.addView(w);weights.add(w);}
+            LinkGroup.Peer peer=i==0?null:members.get(i-1);String title=i==0?p.t("Этот телефон","This phone"):peer.name;
+            if(!host){team.addView(Ui.text(this,title+p.t("\nЗаданий выполнено: ","\nTasks completed: ")+peer.done,16,Ui.TEXT));continue;}
+            LinearLayout row=new LinearLayout(this);row.setGravity(android.view.Gravity.CENTER_VERTICAL);team.addView(row);
+            row.addView(Ui.text(this,title,14,Ui.TEXT),new LinearLayout.LayoutParams(0,-2,1));
+            EditText w=Ui.edit(this,"%");w.setInputType(2);w.setSingleLine();w.setText(String.valueOf(100/size+(i==0?100%size:0)));row.addView(w,Ui.dp(this,76),-2);weights.add(w);
+            if(peer!=null){
+                LinkGroup current=group;
+                Button drop=Ui.button(this,p.t("Отключить","Remove"),()->new AlertDialog.Builder(this).setTitle(title).setMessage(p.t("Разорвать связь с телефоном? Старое приглашение перестанет действовать. Остальные останутся в группе.","Disconnect this phone? The old invite will expire. Other members stay connected."))
+                    .setNegativeButton(android.R.string.cancel,null).setPositiveButton(p.t("Отключить","Remove"),(d,k)->new Thread(()->current.remove(peer)).start()).show());
+                drop.setTextSize(14);row.addView(drop,new LinearLayout.LayoutParams(-2,-2));
+            }
         }
+    }
+    private void renderImage(){
+        if(members==null||members.isEmpty()||busy||server!=null){Ui.toast(this,p.t("Нужен участник и свободная группа","Join a peer and wait for an idle group"));return;}
+        List<LinkGroup.Peer> selected=new ArrayList<>(members);LinkGroup g=group;int[] shares=new int[weights.size()];
+        try{for(int i=0;i<shares.length;i++)shares[i]=Integer.parseInt(weights.get(i).getText().toString());LinkGroup.assign(0,shares);}catch(Exception e){Ui.error(this,e);return;}
+        work(()->{
+            long start=android.os.SystemClock.elapsedRealtime();int[] counts=new int[shares.length];
+            Bitmap image=CoopRender.render(g,selected,shares,counts,n->runOnUiThread(()->{if(group==g)report.setText(n+" / "+CoopRender.STRIPS);}));
+            StringBuilder result=new StringBuilder(p.t("Полосы · ","Strips · ")+(android.os.SystemClock.elapsedRealtime()-start)+" ms");
+            for(int i=0;i<counts.length;i++)result.append("\n").append(i==0?p.t("Этот телефон","This phone"):selected.get(i-1).name).append(": ").append(counts[i]);
+            runOnUiThread(()->{
+                if(group!=g||isFinishing())return;report.setText(result);
+                ImageView view=new ImageView(this);view.setAdjustViewBounds(true);view.setImageBitmap(image);
+                new AlertDialog.Builder(this).setTitle("Co-op · 960 × 640").setMessage(result).setView(view).setNegativeButton(android.R.string.cancel,null)
+                    .setPositiveButton(p.t("Сохранить PNG","Save PNG"),(d,i)->{try{saving=image;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("image/png").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"coop.png"),1);}catch(Exception e){saving=null;Ui.error(this,e);}}).show();
+            });
+        });
+    }
+    @Override protected void onActivityResult(int req,int code,Intent data){
+        super.onActivityResult(req,code,data);Bitmap image=saving;saving=null;
+        if(req!=1||image==null||code!=RESULT_OK||data==null||data.getData()==null)return;
+        new Thread(()->{
+            try(OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null||!image.compress(Bitmap.CompressFormat.PNG,100,out))throw new IOException("PNG");}
+            catch(Exception e){runOnUiThread(()->Ui.toast(this,p.t("Не удалось сохранить PNG","Failed to save PNG")));}
+        },"save-render").start();
     }
     private void serve(){
         if(server!=null){stopServer();return;}
@@ -112,6 +167,6 @@ public final class LinkActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("ZIP · "+from).setMessage(p.t("Сохраняй только доверенные проекты. Проверь код перед запуском.","Accept trusted projects only. Review before running.")).setView(name).setNegativeButton(android.R.string.cancel,null)
             .setPositiveButton(p.t("Импорт","Import"),(d,i)->{String n=name.getText().toString();work(()->store.importZip(n,new ByteArrayInputStream(data)));}).setOnDismissListener(d->incoming.set(false)).show();
     }
-    private void disconnect(){stopServer();LinkGroup old=group;group=null;active=false;members=null;busy=false;if(old!=null)new Thread(old::close).start();if(!isFinishing()&&!isDestroyed())home();}
+    private void disconnect(){generation++;stopServer();LinkGroup old=group;group=null;active=false;members=null;busy=false;weights.clear();if(old!=null)new Thread(old::close).start();if(!isFinishing()&&!isDestroyed())home();}
     @Override protected void onDestroy(){super.onDestroy();if(group!=null)disconnect();}
 }

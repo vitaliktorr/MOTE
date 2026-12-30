@@ -18,7 +18,14 @@ public final class PhoneActivity extends Activity {
     private boolean dismiss;
     @Override public boolean dispatchTouchEvent(MotionEvent event){
         float y=event.getY();
-        if(event.getActionMasked()==MotionEvent.ACTION_DOWN){startY=y;startX=event.getX();dismiss=scroll!=null&&!scroll.canScrollVertically(1);}
+        if(event.getActionMasked()==MotionEvent.ACTION_DOWN){
+            startY=y;startX=event.getX();dismiss=false;
+            if(scroll!=null&&scroll.getChildCount()>0){
+                int remaining=scroll.getChildAt(0).getHeight()-scroll.getHeight()-scroll.getScrollY();
+                int[] position=new int[2];scroll.getLocationInWindow(position);
+                dismiss=remaining<=Ui.dp(this,16)||y>=position[1]+scroll.getHeight();
+            }
+        }
         if(event.getActionMasked()==MotionEvent.ACTION_UP&&dismiss&&startY-y>Ui.dp(this,65)&&startY-y>Math.abs(startX-event.getX())*1.4){
             MotionEvent cancel=MotionEvent.obtain(event);cancel.setAction(MotionEvent.ACTION_CANCEL);super.dispatchTouchEvent(cancel);cancel.recycle();finish();return true;
         }
@@ -44,8 +51,8 @@ public final class PhoneActivity extends Activity {
         super.onResume();getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         p=Prefs.get(this);LinearLayout root=Ui.column(this);Ui.insets(root);setContentView(root);
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);root.addView(header);
-        TextClock time=new TextClock(this);time.setFormat12Hour("HH:mm");time.setFormat24Hour("HH:mm");time.setTextSize(38);time.setTextColor(Ui.TEXT);header.addView(time);
-        TextClock date=new TextClock(this);date.setFormat12Hour("  EEE, d MMM");date.setFormat24Hour("  EEE, d MMM");date.setTextSize(16);date.setTextColor(p.accent());header.addView(date,new LinearLayout.LayoutParams(0,-2,1));
+        TextClock time=new TextClock(this);time.setFormat12Hour("HH:mm");time.setFormat24Hour("HH:mm");time.setTypeface(Ui.medium(this));time.setTextSize(38);time.setTextColor(Ui.TEXT);header.addView(time);
+        TextClock date=new TextClock(this);date.setFormat12Hour("  EEE, d MMM");date.setFormat24Hour("  EEE, d MMM");date.setTypeface(Ui.regular(this));date.setTextSize(16);date.setTextColor(p.accent());header.addView(date,new LinearLayout.LayoutParams(0,-2,1));
         LauncherIcon settings=new LauncherIcon(this,"settings",Ui.TEXT,false);settings.setContentDescription(p.t("Настройки MOTE","MOTE settings"));settings.setOnClickListener(v->Ui.open(this,SettingsActivity.class));header.addView(settings,Ui.dp(this,48),Ui.dp(this,48));
         scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));LinearLayout body=Ui.column(this);body.setPadding(0,Ui.dp(this,12),0,0);scroll.addView(body);
         String[] names={"Wi-Fi","Bluetooth",p.t("Батарея","Battery"),"Android"};
@@ -72,9 +79,13 @@ public final class PhoneActivity extends Activity {
             }));
             if(!auto)slider(body,p.t("Яркость","Brightness"),Settings.System.getInt(cr,Settings.System.SCREEN_BRIGHTNESS,128),255,v->Settings.System.putInt(cr,Settings.System.SCREEN_BRIGHTNESS,Math.max(5,v)));
         }else body.addView(Ui.button(this,p.t("Разрешить управление яркостью…","Allow brightness control…"),()->open(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,Uri.parse("package:"+getPackageName())))));
-        TextView heading=Ui.text(this,p.t("Уведомления","Notifications"),20,p.accent());heading.setPadding(0,Ui.dp(this,18),0,Ui.dp(this,8));body.addView(heading);
+        TextView heading=Ui.text(this,p.t("Уведомления","Notifications"),20,p.accent());heading.setPadding(0,Ui.dp(this,10),0,Ui.dp(this,6));body.addView(heading);
         feed=new LinearLayout(this);feed.setOrientation(1);body.addView(feed);NotificationFeed.changed=changed;notifications();
         body.addView(Ui.button(this,p.t("Доступ к уведомлениям","Notification access"),()->open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))));
+        SharedPreferences phone=getSharedPreferences("phone",0);
+        Switch banners=new Switch(this);banners.setTypeface(Ui.regular(this));banners.setTextColor(Ui.TEXT);banners.setTextSize(16);
+        banners.setText(p.t("Баннеры на рабочем столе","Home screen banners"));banners.setChecked(phone.getBoolean("banners",true));
+        banners.setOnCheckedChangeListener((v,on)->phone.edit().putBoolean("banners",on).apply());body.addView(banners,-1,Ui.dp(this,52));
         body.addView(Ui.button(this,p.t("Приложения Android","Manage apps"),()->open(new Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS))));
         LauncherIcon up=new LauncherIcon(this,"up",Ui.MUTED,false);up.setContentDescription(p.t("Закрыть","Close"));up.setOnClickListener(v->finish());root.addView(up,-1,Ui.dp(this,42));
     }

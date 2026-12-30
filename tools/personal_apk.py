@@ -44,7 +44,7 @@ def profile(key):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--java-home',required=True)
-    p.add_argument('--reuse-previous',action='store_true',help='Reuse the local 0.3.0 personal profile without staging a plaintext key')
+    p.add_argument('--reuse-previous',action='store_true',help='Reuse the local 0.4.1 personal profile without staging a plaintext key')
     args=p.parse_args()
     local=Path(os.environ['LOCALAPPDATA'])
     directory=local/'MOTE/private'
@@ -52,7 +52,7 @@ def main():
     java=Path(args.java_home)/'bin/java.exe'
     signer=[java,'-jar',tools/'lib/apksigner.jar']
     if args.reuse_previous:
-        previous=directory/'MOTE-0.3.0-PRIVATE.apk'
+        previous=directory/'MOTE-0.4.1-PRIVATE.apk'
         subprocess.run(signer+['verify',previous],check=True)
         with zipfile.ZipFile(previous) as z:
             secret=json.loads(z.read(ASSET))['providers']['xingchi']['settings']['apiKey'].encode('ascii')

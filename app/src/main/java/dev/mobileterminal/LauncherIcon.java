@@ -29,6 +29,8 @@ final class LauncherIcon extends ImageView {
             case "monitor":drawable=R.drawable.ic_monitor_heart;break;
             case "sessions":drawable=R.drawable.ic_tab;break;
             case "link":drawable=R.drawable.ic_link;break;
+            case "store":drawable=R.drawable.ic_store;break;
+            case "widgets":drawable=R.drawable.ic_widgets;break;
             case "up":drawable=R.drawable.ic_expand_less;break;
             case "down":drawable=R.drawable.ic_expand_more;break;
             case "apps":drawable=R.drawable.ic_apps;break;
@@ -42,7 +44,7 @@ final class LauncherIcon extends ImageView {
         switch(id){
             case "terminal":case "bt":tone=0xffbed9ff;break;
             case "sessions":case "link":tone=0xffd8c5ff;break;
-            case "monitor":case "battery":tone=0xffa3e9cc;break;
+            case "store":case "monitor":case "battery":tone=0xffa3e9cc;break;
             case "projects":case "apps":tone=Ui.tint(color,0xffffffff,.32f);break;
             case "console":case "wifi":tone=0xffffc6ad;break;
             default:tone=0xffdce0e9;

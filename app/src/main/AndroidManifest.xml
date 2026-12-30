@@ -6,7 +6,6 @@
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -21,6 +20,7 @@
         <activity android:name=".PhoneActivity" android:exported="false"/>
         <activity android:name=".LinkActivity" android:exported="false" android:launchMode="singleTop" android:configChanges="orientation|screenSize|keyboardHidden"/>
         <activity android:name=".UpdatesActivity" android:exported="false"/>
+        <activity android:name=".StoreActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
         <service android:name=".UpdateJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
         <receiver android:name=".InstallResult" android:exported="false"/>
         <service android:name=".NotificationFeed" android:label="MOTE" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">

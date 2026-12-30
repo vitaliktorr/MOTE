@@ -3,7 +3,6 @@ package dev.mobileterminal;
 import android.app.Activity;
 import android.content.*;
 import android.content.pm.*;
-import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.os.*;
 import android.text.*;
@@ -25,12 +24,13 @@ public final class HomeActivity extends Activity {
     private final android.util.LruCache<String,Drawable.ConstantState> icons=new android.util.LruCache<>(64);
     private Prefs p;
     private Set<String> pins;
-    private HomeMeter memory,battery;
+    private WidgetBoard widgets;
     private LinearLayout home,drawer,shortcuts,bar;
     private EditText search;
     private GridView grid;
     private BaseAdapter adapter;
     private ResourceMonitor.Loop monitor;
+    private HomeBanner banner;
     private int generation,page,capacity,columns;
     private boolean unlocked,drag,canDismiss;
     private float x,y;
@@ -56,14 +56,13 @@ public final class HomeActivity extends Activity {
         p=Prefs.get(this);pins=new HashSet<>(getPreferences(0).getStringSet("pins",new HashSet<>(Arrays.asList("linux","ai","projects","terminal"))));
         render();load();
         monitor=new ResourceMonitor.Loop(this,5000,s->{
-            String ram=s.available<0?"—":String.format(Locale.ROOT,p.t("%.1f ГБ","%.1f GB"),s.available/1073741824d);
-            memory.show(ram,s.total>0?s.available/(float)s.total:0);
-            battery.show(s.battery<0?"—":s.battery+"%",s.battery/100f);
+            widgets.update(s);
             if(p.json.optBoolean("eco"))monitor.stop();
         });monitor.start();
     }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);if(drawer!=null&&drawer.getVisibility()==View.VISIBLE)showDrawer(false);}
-    @Override protected void onPause(){if(monitor!=null)monitor.stop();super.onPause();}
+    @Override protected void onPause(){if(widgets!=null)widgets.cancelMove();if(banner!=null)banner.detach();if(monitor!=null)monitor.stop();super.onPause();}
+    @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(!focus&&banner!=null)banner.removed(null);}
     @Override protected void onDestroy(){generation++;if(unlocked)unregisterReceiver(packages);worker.shutdownNow();icons.evictAll();super.onDestroy();}
     private LauncherIcon action(String icon,String label,Runnable task){
         LauncherIcon v=new LauncherIcon(this,icon,Ui.TEXT,false);v.setContentDescription(label);v.setOnClickListener(b->task.run());return v;
@@ -99,28 +98,25 @@ public final class HomeActivity extends Activity {
         home.setPadding(dp(16),dp(small?0:14),dp(16),dp(10));layers.addView(home);
         int glass=(Ui.PANEL&0xffffff)|0xb8000000;
         LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);header.setPadding(dp(6),0,0,0);
-        TextClock clock=new TextClock(this);clock.setFormat12Hour("HH:mm");clock.setFormat24Hour("HH:mm");clock.setTextColor(Ui.TEXT);
-        clock.setTypeface(Typeface.create("sans-serif-medium",0));clock.setIncludeFontPadding(false);clock.setLetterSpacing(-.055f);clock.setSingleLine();
-        clock.setAutoSizeTextTypeUniformWithConfiguration(24,small?34:88,1,android.util.TypedValue.COMPLEX_UNIT_DIP);
-        clock.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);clock.setOnClickListener(v->Ui.open(this,MonitorActivity.class));
         TextView date=Ui.text(this,"",17,Ui.TEXT);date.setSingleLine();date.setGravity(Gravity.CENTER_VERTICAL);
         date.setAutoSizeTextTypeUniformWithConfiguration(12,18,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        header.addView(small?clock:date,new LinearLayout.LayoutParams(0,dp(48),1));
+        header.addView(date,new LinearLayout.LayoutParams(0,dp(48),1));
         LinearLayout controls=new LinearLayout(this);controls.setBackground(Ui.fill(this,glass,26));
+        controls.addView(action("widgets",p.t("Виджеты","Widgets"),()->widgets.manage()),box(dp(48),dp(48)));
         controls.addView(action("bell",p.t("Уведомления","Notifications"),this::shade),box(dp(48),dp(48)));
         controls.addView(action("settings",p.t("Настройки MOTE","MOTE settings"),()->Ui.open(this,SettingsActivity.class)),box(dp(48),dp(48)));
         header.addView(controls);home.addView(header);
         SimpleDateFormat format=new SimpleDateFormat("EEE, d MMMM",p.ru()?new Locale("ru"):Locale.ENGLISH);
-        date.setText(format.format(new Date()));
-        clock.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int b,int c){}public void onTextChanged(CharSequence s,int a,int b,int c){}public void afterTextChanged(Editable s){date.setText(format.format(new Date()));}});
-        if(!small){clock.setPadding(dp(3),0,0,0);home.addView(clock,box(-1,dp(height>=570?108:76)));}
-        home.addView(new View(this),new LinearLayout.LayoutParams(-1,0,1));
-        memory=new HomeMeter(this,p.t("ОЗУ свободно","RAM free"),R.drawable.ic_memory,Ui.tint(p.accent(),Ui.TEXT,.25f));
-        battery=new HomeMeter(this,p.t("Заряд","Battery"),R.drawable.ic_battery_saver,Ui.BG==0xffeeeade?0xff206446:0xff9ee8c7);
-        LinearLayout meters=new LinearLayout(this);meters.setGravity(Gravity.CENTER_VERTICAL);meters.setBackground(Ui.surface(this,glass,26));
-        meters.addView(memory,stretch());meters.addView(battery,stretch());meters.setContentDescription(p.t("Монитор ресурсов","Resource monitor"));
-        meters.setOnClickListener(v->Ui.open(this,MonitorActivity.class));
-        if(!small){LinearLayout.LayoutParams meterBox=box(-1,dp(78));meterBox.bottomMargin=dp(20);home.addView(meters,meterBox);}
+        date.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            final Runnable update=new Runnable(){public void run(){
+                date.setText(format.format(new Date()));Calendar next=Calendar.getInstance();next.add(Calendar.DAY_OF_YEAR,1);
+                next.set(Calendar.HOUR_OF_DAY,0);next.set(Calendar.MINUTE,0);next.set(Calendar.SECOND,0);
+                date.postDelayed(this,Math.max(1000,next.getTimeInMillis()-System.currentTimeMillis()));
+            }};
+            public void onViewAttachedToWindow(View v){update.run();}
+            public void onViewDetachedFromWindow(View v){date.removeCallbacks(update);}
+        });
+        widgets=new WidgetBoard(this,p,glass);LinearLayout.LayoutParams area=new LinearLayout.LayoutParams(-1,0,1);area.bottomMargin=dp(small?0:10);home.addView(widgets,area);
         shortcuts=new LinearLayout(this);shortcuts.setOrientation(1);home.addView(shortcuts);
         bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER);home.addView(bar,box(-1,dp(small?64:80)));
         if(!small){
@@ -143,6 +139,8 @@ public final class HomeActivity extends Activity {
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int b,int c){}public void onTextChanged(CharSequence s,int a,int b,int c){}public void afterTextChanged(Editable s){filter();}});
         search.setOnEditorActionListener((v,a,e)->{if(shown.size()!=1)return false;open(shown.get(0));return true;});
         setContentView(layers);
+        banner=new HomeBanner(this,layers,p);
+        if(getSharedPreferences("phone",0).getBoolean("banners",true))NotificationFeed.banners=banner;
     }
     private void showDrawer(boolean show){
         drawer.animate().cancel();home.setVisibility(show?View.GONE:View.VISIBLE);drawer.setVisibility(show?View.VISIBLE:View.GONE);
@@ -150,7 +148,7 @@ public final class HomeActivity extends Activity {
         else{((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(search.getWindowToken(),0);search.setText("");}
     }
     @Override public boolean dispatchTouchEvent(MotionEvent e){
-        if(!unlocked||drawer==null)return super.dispatchTouchEvent(e);
+        if(!unlocked||drawer==null||widgets.dragging())return super.dispatchTouchEvent(e);
         boolean list=drawer.getVisibility()==View.VISIBLE;
         switch(e.getActionMasked()){
             case MotionEvent.ACTION_DOWN:x=e.getX();y=e.getY();drag=false;canDismiss=!grid.canScrollVertically(-1);break;
@@ -217,7 +215,8 @@ public final class HomeActivity extends Activity {
                 if(isDestroyed()||token!=generation)return;all.clear();dock.clear();
                 local("Linux","linux",RuntimeActivity.class);local("OpenCode","ai",RuntimeActivity.class);all.get(1).intent.putExtra("opencode",true);
                 local(p.t("Проекты","Projects"),"projects",ProjectsActivity.class);local(p.t("Терминал","Terminal"),"terminal",TerminalActivity.class);
-                local("MOTE Link","link",LinkActivity.class);all.get(4).intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                local("Co-op","link",LinkActivity.class);all.get(4).intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+                local(p.t("Магазин","Store"),"store",StoreActivity.class);
                 local(p.t("Сессии","Sessions"),"sessions",SessionsActivity.class);local(p.t("Консоль","Console"),"console",ConsoleActivity.class);
                 local(p.t("Монитор","Monitor"),"monitor",MonitorActivity.class);local(p.t("Настройки","Settings"),"settings",SettingsActivity.class);
                 for(String project:getSharedPreferences("widgets",0).getStringSet("projects",Collections.emptySet()))all.add(new Entry(project,"web/"+project,new Intent(this,PreviewActivity.class).putExtra("project",project).putExtra("confirm",true),true));
@@ -244,6 +243,6 @@ public final class HomeActivity extends Activity {
             for(Entry item:all)if(item.id.equals(dock.get(i))){bar.addView(tile(item,false,true),stretch());break;}
         }
     }
-    private void filter(){String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);shown.clear();for(Entry e:all)if(e.name.toLowerCase(Locale.ROOT).contains(q))shown.add(e);adapter.notifyDataSetChanged();}
+    private void filter(){String q=search.getText().toString().trim().toLowerCase(Locale.ROOT);shown.clear();for(Entry e:all)if(e.name.toLowerCase(Locale.ROOT).contains(q)||e.id.equals("link")&&"mote link coop кооп".contains(q))shown.add(e);adapter.notifyDataSetChanged();}
     @Override public void onBackPressed(){if(!unlocked)finish();else if(drawer.getVisibility()==View.VISIBLE)showDrawer(false);else if(page!=0){page=0;place();}}
 }

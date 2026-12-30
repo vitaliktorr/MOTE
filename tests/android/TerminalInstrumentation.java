@@ -64,12 +64,16 @@ public class TerminalInstrumentation extends Instrumentation implements Terminal
         input(view,"CAPS_");click(recreated,"terminal SHIFT");input(view,"ab\n");await("CAPS_aB");
         click(recreated,"terminal CAPS");click(recreated,"terminal CTRL");input(view,"c");await("KEYS_PROMPT");
         raw("PS1='RAW_'PROMPT; stty -echo -icanon min 1 time 0; printf 'RAW_%s\\n' KEYS; cat -v\r","RAW_KEYS");
+        input(view,"QUICK_");click(recreated,"terminal CTRL");waitForIdleSync();
+        runOnMainSync(()->{for(String key:new String[]{"Ctrl+A","Ctrl+C","Ctrl+V","Ctrl+Z"})check(find(recreated.getWindow().getDecorView(),key).isShown(),key+" visible");});
+        click(recreated,"Ctrl+A");await("QUICK_^A");waitForIdleSync();
+        runOnMainSync(()->check(!find(recreated.getWindow().getDecorView(),"Ctrl+A").isShown(),"Quick row dismissed"));
         input(view,"ALT_");click(recreated,"terminal ALT");input(view,"x\n");await("ALT_^[x");
         input(view,"ARROW_");click(recreated,"terminal LEFT");await("ARROW_^[[D");
         input(view,"DELETE_");click(recreated,"terminal DEL");await("DELETE_^[[3~");
         input(view,"STAB_");click(recreated,"terminal SHIFT");click(recreated,"terminal TAB");await("STAB_^[[Z");
         input(view,"CLEFT_");click(recreated,"terminal CTRL");click(recreated,"terminal LEFT");await("CLEFT_^[[1;5D");
-        click(recreated,"terminal CTRL");input(view,"c");await("RAW_PROMPT");
+        click(recreated,"terminal CTRL");click(recreated,"Ctrl+C");await("RAW_PROMPT");
         command("stty sane; printf 'KEYBOARD_%s\\n' DONE\r","KEYBOARD_DONE");
         check(dev.mobileterminal.Prefs.parse(dev.mobileterminal.Prefs.DEFAULT).json.getJSONArray("extraKeys").length()==15,"All requested PC keys in defaults");
         check(dev.mobileterminal.Prefs.parse("{\"version\":1,\"language\":\"auto\",\"columns\":4,\"accent\":\"#B7F397\",\"keyboardHeight\":46,\"extraKeys\":[\"ESC\",\"TAB\",\"CTRL\",\"ALT\",\"LEFT\",\"DOWN\",\"UP\",\"RIGHT\"]}").json.getInt("version")==3,"Legacy config migration");

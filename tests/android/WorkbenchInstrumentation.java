@@ -19,7 +19,70 @@ public class WorkbenchInstrumentation extends Instrumentation {
         public void report(String text){report=text;}
     }
     private String stage;
+    private void disconnected(Future<?> connection)throws Exception{
+        try{connection.get(5,TimeUnit.SECONDS);}catch(ExecutionException e){
+            if(!(e.getCause() instanceof EOFException||e.getCause() instanceof java.net.SocketException||e.getCause() instanceof javax.net.ssl.SSLException))throw e;
+        }
+    }
     @Override public void onCreate(Bundle b){super.onCreate(b);stage=b.getString("upgrade");start();}
+    // Android posts and cancels notifications asynchronously, outside the activity's main looper.
+    private Notification notice(NotificationManager nm,String tag,int id){
+        for(android.service.notification.StatusBarNotification n:nm.getActiveNotifications())
+            if(n.getId()==id&&Objects.equals(n.getTag(),tag))return n.getNotification();
+        return null;
+    }
+    private Notification awaitNotice(NotificationManager nm,String tag,int id,boolean visible){
+        long end=SystemClock.elapsedRealtime()+3000;
+        do{
+            Notification current=notice(nm,tag,id);
+            if((current!=null)==visible)return current;
+            SystemClock.sleep(25);
+        }while(SystemClock.elapsedRealtime()<end);
+        throw new AssertionError("Notification "+id+" did not "+(visible?"appear":"clear"));
+    }
+    private void checkDismissed(NotificationManager nm,String tag,int id,Runnable repeat){
+        nm.cancel(tag,id);awaitNotice(nm,tag,id,false);repeat.run();
+        long end=SystemClock.elapsedRealtime()+750;
+        do{
+            if(notice(nm,tag,id)!=null)throw new AssertionError("Repeated notification "+id);
+            SystemClock.sleep(25);
+        }while(SystemClock.elapsedRealtime()<end);
+        check(notice(nm,tag,id)==null,"No repeat alert "+id);
+    }
+    private void alerts(Context c)throws Exception{
+        check(Activation.ready(c)&&!OpenCodeProfile.available(c.getAssets()),"Activated standard AVD only");
+        android.graphics.Paint font=new android.graphics.Paint();font.setTypeface(Ui.regular(c));
+        check(font.hasGlyph("Я")&&font.hasGlyph("ё"),"Roboto Russian");
+        font.setTypeface(Ui.mono(c));check(font.hasGlyph("Я")&&font.measureText("..") == font.measureText("ШШ"),"Roboto Mono fixed width");
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        check(!Updates.apk(c).exists()&&!Updates.prefs(c).contains("offered"),"Clean offer state");
+        String old=Updates.prefs(c).getString("status",null);
+        try{
+            Updates.offer(c,999,"v9.9.9",1234567);
+            check(nm.getNotificationChannel(Updates.CHANNEL).getImportance()==NotificationManager.IMPORTANCE_HIGH,"High importance channel");
+            Notification alert=awaitNotice(nm,null,702,true);
+            check(alert!=null&&alert.contentIntent!=null&&alert.actions.length==1&&alert.actions[0].actionIntent!=null,"Download notification action");
+            check(alert.extras.getString(Notification.EXTRA_TITLE).contains("v9.9.9"),"Release label");
+            checkDismissed(nm,null,702,()->Updates.offer(c,999,"v9.9.9",1234567));
+            check(!Updates.apk(c).exists(),"No download when offering");
+        }finally{Updates.forgetOffer(c);Updates.status(c,old);}
+        Activity a=startActivitySync(new Intent(c,HomeActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));waitForIdleSync();
+        try{
+            android.widget.FrameLayout root=a.findViewById(android.R.id.content);
+            Notification n=new Notification.Builder(c,Updates.CHANNEL).setSmallIcon(R.drawable.ic_notifications).setContentTitle("Example title").setContentText("Example message").setVisibility(Notification.VISIBILITY_PUBLIC).build();
+            android.service.notification.StatusBarNotification sample=new android.service.notification.StatusBarNotification("test.app","test.app",123,"test",10001,100,0,n,android.os.Process.myUserHandle(),System.currentTimeMillis());
+            check(NotificationFeed.allowed(sample),"Public banner");
+            n.visibility=Notification.VISIBILITY_SECRET;check(!NotificationFeed.allowed(sample),"Skip secret notifications");n.visibility=Notification.VISIBILITY_PUBLIC;
+            runOnMainSync(()->{
+                HomeBanner banner=new HomeBanner(a,root,Prefs.get(a));int initial=root.getChildCount();
+                banner.posted(sample);check(root.getChildCount()==initial+1,"Banner shown");
+                banner.removed(sample.getKey());check(root.getChildCount()==initial,"Banner dismissed");
+                n.visibility=Notification.VISIBILITY_PRIVATE;banner.posted(sample);
+                java.util.ArrayList<android.view.View> views=new java.util.ArrayList<>();root.findViewsWithText(views,"Example",android.view.View.FIND_VIEWS_WITH_TEXT);
+                check(views.isEmpty()&&root.getChildCount()==initial+1,"Private text hidden");banner.detach();
+            });
+        }finally{runOnMainSync(a::finish);}
+    }
     private void upgrade(Context c)throws Exception{
         ProjectStore store=new ProjectStore(new File(c.getFilesDir(),"projects"));
         SharedPreferences saved=c.getSharedPreferences("upgrade-test",0);
@@ -41,7 +104,7 @@ public class WorkbenchInstrumentation extends Instrumentation {
         }
     }
     private void screens(Context c)throws Exception{
-        for(Class<?> cls:new Class<?>[]{PhoneActivity.class,SettingsActivity.class,UpdatesActivity.class,LinkActivity.class,RuntimeActivity.class,SessionsActivity.class}){
+        for(Class<?> cls:new Class<?>[]{PhoneActivity.class,SettingsActivity.class,UpdatesActivity.class,LinkActivity.class,StoreActivity.class,RuntimeActivity.class,SessionsActivity.class}){
             Activity screen=startActivitySync(new Intent(c,cls).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));waitForIdleSync();
             check(screen!=null&&!screen.isFinishing(),"Screen "+cls.getSimpleName());runOnMainSync(screen::finish);waitForIdleSync();
         }
@@ -83,6 +146,26 @@ public class WorkbenchInstrumentation extends Instrumentation {
         Node host=new Node(),a=new Node(),b=new Node();ExecutorService pool=Executors.newCachedThreadPool();
         try{
             check(Build.HARDWARE.startsWith("ranchu"),"AVD");
+            if("alerts".equals(stage)){alerts(c);result.putString("stream","PASS: fonts and notifications "+checks);return;}
+            if("catalog".equals(stage)){
+                check(work.mkdir(),"Catalog fixture");File apk=new File(work,"fixture.apk");
+                try(InputStream in=getContext().getAssets().open("fixture.apk")){java.nio.file.Files.copy(in,apk.toPath());}
+                StringBuilder digest=new StringBuilder();for(byte n:java.security.MessageDigest.getInstance("SHA-256").digest(java.nio.file.Files.readAllBytes(apk.toPath())))digest.append(String.format(Locale.ROOT,"%02x",n&255));
+                org.json.JSONObject item=new org.json.JSONObject().put("name","Fixture").put("version","1.1").put("code",2).put("bytes",apk.length()).put("id","fixture").put("package","dev.mote.fixture").put("ru","Тест").put("en","Test").put("sha256",digest.toString());
+                String json=new org.json.JSONObject().put("schema",1).put("apps",new org.json.JSONArray().put(item)).toString();
+                for(String bad:new String[]{json.replace("dev.mote.fixture","dev.mobileterminal"),json.replace("fixture","../bad"),json.replace(digest.toString(),"wrong")}){
+                    try{AppCatalog.parse(bad);throw new AssertionError("Catalog guard");}catch(IOException expected){checks++;}
+                }
+                List<AppCatalog.App> entries=AppCatalog.parse(json);AppCatalog.App app=entries.get(0);
+                check(app.installed(c)==1&&app.url().endsWith("/apps/fixture/fixture-2.apk"),"Version, URL and signer");app.verify(c,apk);checks++;
+                try{AppCatalog.parse(json.replace("dev.mote.fixture","dev.mote.other")).get(0).verify(c,apk);throw new AssertionError("Package guard");}catch(IOException expected){checks++;}
+                NotificationManager nm=c.getSystemService(NotificationManager.class);AppCatalog.cancel(c,app.pkg);
+                try{awaitNotice(nm,app.pkg,704,false);AppCatalog.offer(c,entries);
+                    check(awaitNotice(nm,app.pkg,704,true)!=null&&!Updates.apk(c).exists(),"Separate store update notification");
+                    checkDismissed(nm,app.pkg,704,()->AppCatalog.offer(c,entries));
+                }finally{AppCatalog.cancel(c,app.pkg);}
+                result.putString("stream","PASS: store checks "+checks);return;
+            }
             if("empty-runtime".equals(stage)||"restore-runtime".equals(stage)){
                 check(!OpenCodeProfile.available(c.getAssets()),"Only the standard disposable test build");
                 File files=c.getFilesDir().getCanonicalFile(),saved=new File(files,"runtime-before-ui-test"),current=new File(files,"runtime");
@@ -106,6 +189,7 @@ public class WorkbenchInstrumentation extends Instrumentation {
             }
             if(stage!=null){upgrade(c);result.putString("stream","PASS: upgrade "+stage+" checks: "+checks);return;}
             check(work.mkdir(),"fixture");ProjectStore store=new ProjectStore(work);store.create("demo");
+            check(PocketIme.extraKeys(Prefs.parse(Prefs.DEFAULT)).get(7).equals("ENTER"),"Dedicated IME Enter follows Del");
             for(int i=0;i<8;i++)store.write("demo","f"+i+".py","# TODO\n# FIXME\n");
             check(Updates.repo("example/example").equals("example/example"),"repo");
             check(Updates.DEFAULT_REPO.equals("vitaliktorr/MOTE"),"Default update channel");
@@ -139,6 +223,13 @@ public class WorkbenchInstrumentation extends Instrumentation {
             Future<?> fa=pool.submit(()->{a.g.join(invite);return null;});if(!a.connected.await(8,TimeUnit.SECONDS))fa.get(1,TimeUnit.SECONDS);
             Future<?> fb=pool.submit(()->{b.g.join(invite);return null;});if(!b.connected.await(8,TimeUnit.SECONDS))fb.get(1,TimeUnit.SECONDS);
             check(host.g.peers.size()==2,"two TLS peers");
+            check(host.g.peers.get(0).modern&&host.g.peers.get(1).modern,"Co-op v2");
+            try{CoopRender.tile(32);throw new AssertionError("Invalid strip");}catch(IOException expected){checks++;}
+            int[] strips=new int[3];java.util.concurrent.atomic.AtomicInteger progress=new java.util.concurrent.atomic.AtomicInteger();
+            android.graphics.Bitmap image=CoopRender.render(host.g,new ArrayList<>(host.g.peers),new int[]{50,25,25},strips,progress::set);
+            check(Arrays.equals(strips,new int[]{16,8,8})&&progress.get()==32,"Distributed Mandelbrot workload");
+            check(image.getWidth()==960&&image.getHeight()==640&&image.sameAs(CoopRender.render(host.g,new ArrayList<>(host.g.peers),new int[]{100,0,0},new int[3],n->{})),"Distributed image matches local");
+            check(a.g.peers.get(0).done==8&&b.g.peers.get(0).done==8,"Both peers computed strips");
             host.g.scan(store,"demo",LinkGroup.sources(store,"demo"),new ArrayList<>(host.g.peers),new int[]{20,30,50});
             check(host.report.contains("TODO 8 · FIXME 8")&&host.report.contains("20% → 2")&&host.report.contains("30% → 3")&&host.report.contains("50% → 5"),"remote file analysis");
             LinkGroup.sendCopy(store,"demo",a.g.peers.get(0));byte[] zip=host.copies.poll(5,TimeUnit.SECONDS);check(zip!=null,"peer ZIP");
@@ -158,6 +249,16 @@ public class WorkbenchInstrumentation extends Instrumentation {
                 }
                 check(http.served.toString().equals("[2, 3, 5]"),"Weighted web server requests: "+http.served);
             }
+            host.g.remove(host.g.peers.get(0));disconnected(fa);
+            check(!invite.equals(host.g.invitation)&&host.g.peers.size()==1&&a.g.peers.isEmpty(),"Disconnect one and rotate invite");
+            try{new Node().g.join(invite);throw new AssertionError("Revoked invite");}catch(IOException expected){checks++;}
+            check(Arrays.equals(host.g.peers.get(0).analyze("TODO".getBytes()),LinkGroup.stats("TODO".getBytes())),"Other peer stays connected");
+            b.g.close();disconnected(fb);long deadline=SystemClock.elapsedRealtime()+4000;
+            while(!host.g.peers.isEmpty()&&SystemClock.elapsedRealtime()<deadline)SystemClock.sleep(20);
+            check(host.g.peers.isEmpty(),"Peer disconnect");
+            Node fresh=new Node();Future<?> rejoined=pool.submit(()->{fresh.g.join(host.g.invitation);return null;});
+            check(fresh.connected.await(5,TimeUnit.SECONDS),"Fresh invite works");host.g.close();disconnected(rejoined);
+            check(fresh.g.peers.isEmpty()&&host.g.invitation.isEmpty()&&host.g.server.isClosed(),"End group and close TLS listener");
             screens(c);
             result.putString("stream","PASS: "+checks+" Link, updates and workstation checks");
         }catch(Throwable e){result.putString("stream","FAIL: "+checks+" "+android.util.Log.getStackTraceString(e));}

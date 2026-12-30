@@ -65,7 +65,7 @@ final class Activation {
                 LinearLayout.LayoutParams cell=new LinearLayout.LayoutParams(0,Ui.dp(a,55),1);int gap=Ui.dp(a,3);cell.setMargins(gap,gap,gap,gap);row.addView(key,cell);
             }
         }
-        daily=new CheckBox(a);daily.setTextColor(Ui.TEXT);daily.setText(p.t("Ежедневно проверять и скачивать обновления по любой сети","Check daily and download updates on any network"));
+        daily=new CheckBox(a);daily.setTypeface(Ui.regular(a));daily.setTextColor(Ui.TEXT);daily.setText(p.t("Ежедневно проверять и сообщать об обновлениях","Check daily and notify me about updates"));
         daily.setChecked(Updates.prefs(a).getBoolean("daily",true));body.addView(daily);
         body.addView(Ui.button(a,p.t("Сменить лаунчер Android","Switch Android launcher"),()->{
             try{a.startActivity(new Intent(android.provider.Settings.ACTION_HOME_SETTINGS));}catch(Exception e){Ui.error(a,e);}
